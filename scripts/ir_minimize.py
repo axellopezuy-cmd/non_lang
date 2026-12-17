@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import json
 import subprocess
+from collections import Counter
 from pathlib import Path
 from non_lang.ir import Instruction, encode, decode, BR, BR_IF, CONST, REGISTERS, MEMORY_SIZE
 
@@ -42,7 +43,7 @@ def remove_range(program, start, stop):
         result.append(ins)
     return result
 
-def minimize(original: bytes, evaluate, max_steps=1000):
+def minimize(original: bytes, evaluate, max_steps=1000, exception_report=None):
     """evaluate(bytes, max_steps) -> (reference Observation, native Observation).
     Evaluation must enforce the IR instruction budget and a process timeout.
     """
@@ -51,6 +52,7 @@ def minimize(original: bytes, evaluate, max_steps=1000):
     if baseline is None:
         raise ValueError("original does not diverge")
     attempts = 0
+    failures = Counter()
     def accept(candidate):
         nonlocal attempts
         if candidate is None:
@@ -60,7 +62,10 @@ def minimize(original: bytes, evaluate, max_steps=1000):
             decode(data)  # Validate before running.
             attempts += 1
             return signature(*evaluate(data, max_steps)) == baseline
-        except (ValueError, OverflowError, AssertionError, subprocess.SubprocessError, OSError):
+        except Exception as exc:
+            # Never accept a crashing candidate; retain cause and count for review.
+            key = f"{type(exc).__module__}.{type(exc).__qualname__}: {exc}"
+            failures[key] += 1
             return False
     # ddmin: remove progressively smaller contiguous chunks.
     granularity = 2
@@ -89,6 +94,9 @@ def minimize(original: bytes, evaluate, max_steps=1000):
             if accept(candidate):
                 program = candidate
                 break
+    if exception_report is not None:
+        exception_report.update({"rejected_by_exception": sum(failures.values()),
+                                 "exception_causes": dict(sorted(failures.items()))})
     return encode(program), baseline, attempts
 
 def save_regression(path, *, seed, original, minimized, baseline, max_steps):
