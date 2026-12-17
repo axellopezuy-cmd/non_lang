@@ -22,5 +22,7 @@ jobs:
         run: python -m scripts.arm64_native_test
       - name: Translate externally assembled x86-64 ELF and execute natively
         run: python -m scripts.arm64_external_elf_test
+      - name: Translate mixed x86 arithmetic branches and Linux syscall
+        run: python -m scripts.arm64_linux_program_test
       - name: Translate real x86 Linux exit syscall and execute natively
         run: python -m scripts.arm64_linux_exit_test
