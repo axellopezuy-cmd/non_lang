@@ -1,35 +1,70 @@
 """Restricted x86-64 -> AArch64 machine-byte translator.
 
-RAX -> X0; RDI -> X1 (pointer). Supported: ADD RAX,imm8 (0..127),
-NOP, MOV RAX,[RDI], MOV [RDI],RAX. Memory accesses require a valid
-8-byte accessible pointer in X1. No general ABI or memory mapping.
-ADDS maps SF/ZF/CF/OF to NZCV; PF and AF are not preserved.
+RAX -> X0, RDI -> X1. Supported ADD RAX,imm8 (0..127), NOP,
+MOV RAX,[RDI], MOV [RDI],RAX, JMP rel8, JZ rel8, JNZ rel8.
+All branch targets must be instruction boundaries within the input,
+or exactly the end of the input. JZ/JNZ require ZF established by a
+supported ADD on every executed path; ARM NZCV is the flag carrier.
+PF/AF, general ABI, memory mapping and arbitrary x86 are unsupported.
 """
 class UnsupportedInstruction(ValueError):
     """Input is outside the deliberately restricted supported subset."""
 
 def translate(code: bytes) -> bytes:
-    """Translate a complete, strictly decoded stream of supported instructions."""
+    """Decode strictly, resolve relative branches, emit AArch64 little-endian."""
     if not code:
         raise UnsupportedInstruction("empty instruction stream")
-    output = bytearray()
+    decoded = []
     offset = 0
     while offset < len(code):
         if code[offset] == 0x90:
-            word, size = 0xD503201F, 1  # NOP
-        elif code[offset:offset + 3] == bytes.fromhex("48 8b 07"):
-            word, size = 0xF9400020, 3  # LDR X0, [X1]
-        elif code[offset:offset + 3] == bytes.fromhex("48 89 07"):
-            word, size = 0xF9000020, 3  # STR X0, [X1]
-        elif code[offset:offset + 3] == bytes.fromhex("48 83 c0"):
+            kind, size, operand = "nop", 1, None
+        elif code[offset:offset+3] == bytes.fromhex("48 8b 07"):
+            kind, size, operand = "load", 3, None
+        elif code[offset:offset+3] == bytes.fromhex("48 89 07"):
+            kind, size, operand = "store", 3, None
+        elif code[offset:offset+3] == bytes.fromhex("48 83 c0"):
             if offset + 4 > len(code):
                 raise UnsupportedInstruction(f"truncated ADD at byte {offset}")
-            immediate = int.from_bytes(code[offset + 3:offset + 4], "little", signed=True)
-            if immediate < 0:
+            operand = int.from_bytes(code[offset+3:offset+4], "little", signed=True)
+            if operand < 0:
                 raise UnsupportedInstruction(f"negative immediate at byte {offset}")
-            word, size = 0xB1000000 | (immediate << 10), 4
+            kind, size = "add", 4
+        elif code[offset] in (0xEB, 0x74, 0x75):
+            if offset + 2 > len(code):
+                raise UnsupportedInstruction(f"truncated branch at byte {offset}")
+            kind = {0xEB:"jmp", 0x74:"jz", 0x75:"jnz"}[code[offset]]
+            size = 2
+            displacement = int.from_bytes(code[offset+1:offset+2], "little", signed=True)
+            operand = offset + size + displacement
         else:
             raise UnsupportedInstruction(f"unsupported instruction at byte {offset}")
-        output.extend(word.to_bytes(4, "little"))
+        decoded.append((offset, kind, operand))
         offset += size
+
+    boundaries = {entry[0]: index for index, entry in enumerate(decoded)}
+    boundaries[len(code)] = len(decoded)
+    output = bytearray()
+    for index, (source_offset, kind, operand) in enumerate(decoded):
+        if kind == "nop":
+            word = 0xD503201F
+        elif kind == "load":
+            word = 0xF9400020
+        elif kind == "store":
+            word = 0xF9000020
+        elif kind == "add":
+            word = 0xB1000000 | (operand << 10)
+        else:
+            if operand not in boundaries:
+                raise UnsupportedInstruction(f"branch at byte {source_offset} targets invalid offset {operand}")
+            delta = boundaries[operand] - index  # ARM branch offset relative to branch itself
+            if kind == "jmp":
+                if not -(1 << 25) <= delta < (1 << 25):
+                    raise UnsupportedInstruction("branch out of range")
+                word = 0x14000000 | (delta & 0x3FFFFFF)
+            else:
+                if not -(1 << 18) <= delta < (1 << 18):
+                    raise UnsupportedInstruction("conditional branch out of range")
+                word = 0x54000000 | ((delta & 0x7FFFF) << 5) | (0 if kind == "jz" else 1)
+        output.extend(word.to_bytes(4, "little"))
     return bytes(output)
