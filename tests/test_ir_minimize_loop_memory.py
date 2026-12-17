@@ -45,9 +45,10 @@ def loop_evaluator(root):
         marker = "mov QWORD PTR [rbx + rdi + 64], r11"
         if marker not in asm:
             return expected, expected
-        # r11 is virtual r3; r9 is virtual r1. Corrupt memory without changing
-        # the loop counter, branch behavior, or termination category.
-        asm = asm.replace(marker, "mov QWORD PTR [rbx + rdi + 64], r9", 1)
+        # r8 is the loop counter (3, 2, 1). Corrupt only on iteration 3.
+        # Earlier stores remain correct, so the loop must execute repeatedly.
+        fault = ("cmp r8, 1\\n"\n                 "jne Lfault_normal\\n"\n                 "mov QWORD PTR [rbx + rdi + 64], r9\\n"\n                 "jmp Lfault_done\\n"\n                 "Lfault_normal:\\n" + marker + "\\n"\n                 "Lfault_done:")
+        asm = asm.replace(marker, fault, 1)
         source.write_text(asm)
         subprocess.run(["gcc", "-nostdlib", "-static", "-no-pie", "-Wl,-e,_start",
                         "-o", str(exe), str(source)], check=True, capture_output=True)
