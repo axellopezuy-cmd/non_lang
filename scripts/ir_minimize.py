@@ -86,7 +86,7 @@ def minimize(original: bytes, evaluate, max_steps=1000, exception_report=None):
     for index, ins in enumerate(program):
         if ins.op != CONST:
             continue
-        for value in (0, 1, 248, 249, 255, 256, 0xffffffff):
+        for value in (3, 2, 4, 5, 6, 7, 8, 9, 1, 0, 248, 249, 255, 256, 0xffffffff):
             if value == ins.imm:
                 break
             candidate = list(program)
