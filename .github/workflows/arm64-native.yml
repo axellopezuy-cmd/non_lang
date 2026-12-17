@@ -26,3 +26,5 @@ jobs:
         run: python -m scripts.arm64_linux_program_test
       - name: Translate real x86 Linux exit syscall and execute natively
         run: python -m scripts.arm64_linux_exit_test
+      - name: Lab 17 external ELF register arithmetic and branching
+        run: python -m scripts.arm64_registers_test
