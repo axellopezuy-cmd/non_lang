@@ -77,15 +77,25 @@ class LoopMemoryFaultTest(unittest.TestCase):
                                                  exception_report=report)
             self.assertLess(len(decode(reduced)), len(decode(original)))
             self.assertEqual(signature(*evaluate(reduced, BUDGET)), baseline)
+            original_back_edges = []
+            original_outcome = run(original, max_steps=BUDGET, diagnostic=True,
+                on_backward_branch=lambda pc, target: original_back_edges.append((pc, target)))
+            reduced_outcome = run(reduced, max_steps=BUDGET, diagnostic=True)
+            self.assertFalse(hasattr(original_outcome, "kind"), "original must halt")
+            self.assertFalse(hasattr(reduced_outcome, "kind"), "reduced must halt")
+            original_iterations = len(original_back_edges) + 1
+            original_constants = [(i.dst, i.imm) for i in decode(original) if i.op == CONST]
+            reduced_constants = [(i.dst, i.imm) for i in decode(reduced) if i.op == CONST]
             reduced_back_edges = []
             run(reduced, max_steps=BUDGET, diagnostic=True,
                 on_backward_branch=lambda pc, target: reduced_back_edges.append((pc, target)))
             reduced_iterations = len(reduced_back_edges) + 1
-            print(f"reduced_loop_iterations={reduced_iterations}; "
+            print(f"original_loop_iterations={original_iterations}; "\n                  f"original_constants={original_constants}; "\n                  f"reduced_constants={reduced_constants}; "\n                  f"reduced_loop_iterations={reduced_iterations}; "
                   f"backward_branches={len(reduced_back_edges)}; "
                   f"rejected_by_exception={report['rejected_by_exception']}")
             self.assertGreaterEqual(reduced_iterations, 3,
                                     "reduced case must execute at least three loop iterations")
+            self.assertLess(reduced_iterations, 10, "loop bound was not minimized")
             self.assertEqual(report["rejected_by_exception"], 0, report)
             self.assertGreater(attempts, 0)
             path = root / "loop-memory-regression.json"
