@@ -7,7 +7,7 @@ Requires a native AArch64 Linux GNU assembler/linker.
 """
 from pathlib import Path
 import subprocess
-from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64
+from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, RETURN_STACK_LIMIT
 
 def assembly(code: bytes, max_steps: int = 10000) -> str:
     instructions = decode(code)
@@ -15,7 +15,9 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
         raise ValueError("max_steps out of range")
     lines = [".text", ".global _start", "_start:",
              "adrp x19, state", "add x19, x19, :lo12:state",
-             "mov x20, #0", "mov x21, #0"]
+             "mov x20, #0", "mov x21, #0",
+             "adrp x25, return_stack", "add x25, x25, :lo12:return_stack",
+             "mov x24, #0"]
     # x9-x16: eight virtual registers; no register spills in this backend.
     lines += [f"mov x{9+i}, #0" for i in range(8)]
     for pc, ins in enumerate(instructions):
@@ -53,6 +55,17 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
                     lines += [f"ldrb w21, [x17, #{j}]"]
                     if j: lines.append(f"orr {d}, {d}, x21, lsl #{j*8}")
                     else: lines.append(f"orr {d}, {d}, x21")
+        elif ins.op == CALL:
+            lines += [f"cmp x24, #{RETURN_STACK_LIMIT}", "b.hs trap",
+                      f"mov x17, #{pc + 1}",
+                      "str x17, [x25, x24, lsl #3]",
+                      "add x24, x24, #1", f"b L{ins.imm}"]
+        elif ins.op == RET:
+            lines += ["cbz x24, trap", "sub x24, x24, #1",
+                      "ldr x23, [x25, x24, lsl #3]"]
+            for target in range(len(instructions)):
+                lines += [f"cmp x23, #{target}", f"b.eq L{target}"]
+            lines.append("b trap")
         elif ins.op == HALT:
             lines += [f"str x{9+i}, [x19, #{i*8}]" for i in range(8)]
             lines += ["mov x0, #1", "mov x1, x19", "mov x2, #320",
@@ -70,7 +83,8 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
               "mov x8, #64", "svc #0",
               "mov x0, x22", "mov x8, #93", "svc #0",
               ".section .rodata", "diagnostic_magic:", '.ascii "NLIRDG01"',
-              ".bss", ".balign 16", "state:", ".skip 328"]
+              ".bss", ".balign 16", "state:", ".skip 328", ".balign 8", "return_stack:",
+              f".skip {RETURN_STACK_LIMIT * 8}"]
     return "\n".join(lines) + "\n"
 
 def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000):

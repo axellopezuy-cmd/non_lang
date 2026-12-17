@@ -1,7 +1,7 @@
 name: ir-x86-64-differential
 on:
   push:
-    branches: [lab20-x86-64]
+    branches: ['lab*']
   workflow_dispatch:
 jobs:
   native-differential:

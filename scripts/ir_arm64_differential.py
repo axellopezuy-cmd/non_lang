@@ -5,10 +5,12 @@ import tempfile
 import time
 from pathlib import Path
 from non_lang.ir import (Instruction as I, encode, run, DiagnosticOutcome,
-                         CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64)
+                         CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, RETURN_STACK_LIMIT)
 from non_lang.ir_arm64 import build
 
 def cases():
+    # Run an empty RET first, before any CALL case.
+    yield "ret-empty-first", [I(RET)]
     yield "arithmetic", [I(CONST,0,imm=15),I(CONST,1,imm=3),I(SUB,2,0,1),
                          I(CONST,3,imm=2),I(SUB,4,2,3),I(CONST,5,imm=10),
                          I(EQ,6,4,5),I(BR_IF,a=6,imm=9),I(CONST,4,imm=99),I(HALT,a=4)]
@@ -28,6 +30,19 @@ def cases():
                        I(STORE64,a=0,b=1),I(CONST,2,imm=2),
                        I(LOAD64,dst=3,a=2),I(HALT,a=3)]
 
+    # CALL/RET edge cases share the same state and diagnostic protocol.
+    yield "call-single", [I(CALL,imm=3),I(HALT,a=0),I(HALT),
+                          I(CONST,0,imm=7),I(RET)]
+    yield "call-nested", [I(CALL,imm=3),I(HALT,a=0),I(HALT),
+                          I(CONST,0,imm=2),I(CALL,imm=7),
+                          I(CONST,1,imm=5),I(RET),
+                          I(CONST,2,imm=9),I(RET)]
+    yield "ret-empty-after-calls", [I(RET)]
+    yield "call-overflow-33", [I(CALL,imm=0)]
+    yield "call-budget-before-33", [I(CALL,imm=0)]
+    yield "halt-pending-call", [I(CALL,imm=2),I(HALT),I(HALT)]
+    yield "call-return-fallthrough", [I(CALL,imm=2),I(HALT),I(RET)]
+
 def main():
     if platform.machine().lower() not in ("aarch64","arm64"):
         raise RuntimeError("native ARM64 required")
@@ -39,9 +54,14 @@ def main():
         for name,program in cases():
             code=encode(program)
             t=time.perf_counter()
-            expected=run(code, max_steps=1000, diagnostic=True)
+            budget = RETURN_STACK_LIMIT if name=="call-budget-before-33" else 1000
+            expected=run(code, max_steps=budget, diagnostic=True)
+            if name == "call-overflow-33":
+                assert isinstance(expected, DiagnosticOutcome) and expected.kind == "error" and expected.steps == 33
+            if name == "call-budget-before-33":
+                assert isinstance(expected, DiagnosticOutcome) and expected.kind == "budget_exhausted" and expected.steps == 32
             elapsed_reference+=time.perf_counter()-t
-            build(code,src,exe,max_steps=1000)
+            build(code,src,exe,max_steps=budget)
             t=time.perf_counter()
             result=subprocess.run([str(exe)],capture_output=True,check=False)
             elapsed_native+=time.perf_counter()-t
@@ -55,7 +75,7 @@ def main():
                 expected_bytes=(b"".join(r.to_bytes(8,"little") for r in expected.registers)+expected.memory)
                 assert result.returncode==0 and result.stdout==expected_bytes and not result.stderr, (
                     name,result.returncode,result.stdout.hex(),expected_bytes.hex(),result.stderr.hex())
-            print("PASS",name)
+            print("PASS", name, "steps=", expected.steps, "kind=", getattr(expected, "kind", "halt"), flush=True)
     print("spill count: ARM64=0 (eight virtual regs allocated x9-x16)")
     print(f"timing exploratory, includes process startup: native={elapsed_native:.6f}s interpreter={elapsed_reference:.6f}s")
     print("NOTE: timings not comparable as steady-state execution benchmarks")

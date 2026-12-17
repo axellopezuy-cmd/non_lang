@@ -7,7 +7,7 @@ bytes to stderr: 8 u64 registers, 256 memory bytes, u64 completed IR steps.
 """
 from pathlib import Path
 import subprocess
-from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64
+from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, RETURN_STACK_LIMIT
 
 REGS = tuple(f"r{i}" for i in range(8, 16))
 SPILL_COUNT = 0
@@ -17,7 +17,8 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
     if not 0 < max_steps < (1 << 32):
         raise ValueError("max_steps out of range")
     lines = [".intel_syntax noprefix", ".text", ".global _start", "_start:",
-             "lea rbx, [rip + state]", "xor rsi, rsi"]
+             "lea rbx, [rip + state]", "lea rdx, [rip + return_stack]",
+             "xor rsi, rsi", "xor ecx, ecx"]
     lines += [f"xor {r}, {r}" for r in REGS]
     for pc, i in enumerate(program):
         d, a, b = (REGS[v] for v in (i.dst, i.a, i.b))
@@ -50,6 +51,16 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
                 lines.append(f"mov {d}, QWORD PTR [rbx + rdi + 64]")
             else:
                 lines.append(f"mov QWORD PTR [rbx + rdi + 64], {b}")
+        elif i.op == CALL:
+            lines += [f"cmp rcx, {RETURN_STACK_LIMIT}", "jae trap",
+                      f"mov eax, {pc + 1}", "mov QWORD PTR [rdx + rcx*8], rax",
+                      "inc rcx", f"jmp L{i.imm}"]
+        elif i.op == RET:
+            lines += ["test rcx, rcx", "jz trap", "dec rcx",
+                      "mov rax, QWORD PTR [rdx + rcx*8]"]
+            for target in range(len(program)):
+                lines += [f"cmp rax, {target}", f"je L{target}"]
+            lines.append("jmp trap")
         elif i.op == HALT:
             lines += [f"mov QWORD PTR [rbx + {j*8}], {r}" for j, r in enumerate(REGS)]
             lines += ["mov eax, 1", "mov edi, 1", "mov rsi, rbx",
@@ -65,7 +76,8 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
               "mov edx, 328", "syscall",
               "mov edi, ebp", "mov eax, 60", "syscall",
               ".section .rodata", "diagnostic_magic:", '.ascii "NLIRDG01"',
-              ".bss", ".balign 16", "state:", ".zero 328"]
+              ".bss", ".balign 16", "state:", ".zero 328", ".balign 8", "return_stack:",
+              f".zero {RETURN_STACK_LIMIT * 8}"]
     return "\n".join(lines) + "\n"
 
 def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000):
