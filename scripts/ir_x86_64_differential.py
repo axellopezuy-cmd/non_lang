@@ -43,15 +43,23 @@ def main():
     if platform.machine().lower() not in ("x86_64", "amd64"):
         raise RuntimeError("native x86-64 required")
     total = 0
+    generated_backward = 0
+    generated_budget = 0
     with tempfile.TemporaryDirectory() as tmp:
         source, exe = Path(tmp)/"case.S", Path(tmp)/"case.elf"
         suites = list(cases()) + [item for seed in SEEDS for item in generated(seed)]
         for name, program in suites:
             code = encode(program)
+            backward_edges = []
+            budget_exhausted = False
             try:
-                expected = run(code, max_steps=1000)
-            except IRTrap:
+                expected = run(code, max_steps=1000, on_backward_branch=lambda pc, target: backward_edges.append((pc, target)))
+            except IRTrap as exc:
                 expected = None
+                budget_exhausted = str(exc) == "instruction budget exceeded"
+            if name.startswith("seed-"):
+                generated_backward += bool(backward_edges)
+                generated_budget += budget_exhausted
             build(code, source, exe, max_steps=1000)
             result = subprocess.run([str(exe)], capture_output=True, check=False, timeout=10)
             if expected is None:
@@ -63,7 +71,8 @@ def main():
             total += 1
             print("PASS", name)
     print(f"PASS total={total}, fixed={len(list(cases()))}, generated={len(SEEDS)*GENERATED_PER_SEED}")
-    print(f"seed list: {SEEDS}; generated branches=200, backward=100, forward=100; x86-64 virtual register spills={SPILL_COUNT}")
+    print(f"coverage generated: executed_backward_branch={generated_backward}/{len(SEEDS)*GENERATED_PER_SEED}, budget_exhausted={generated_budget}/{len(SEEDS)*GENERATED_PER_SEED}")
+    print(f"seed list: {SEEDS}; x86-64 virtual register spills={SPILL_COUNT}")
     print("NOTE: recursion is not an IR v0.1 operation; trap-state and steady-state benchmarks pending.")
 
 if __name__ == "__main__":
