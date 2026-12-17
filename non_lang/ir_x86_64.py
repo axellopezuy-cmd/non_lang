@@ -2,7 +2,7 @@
 
 Eight virtual registers occupy r8-r15. No virtual-register spills.
 HALT writes 8 u64 registers and 256 memory bytes to stdout.
-Errors exit 200; exhausted budgets exit 201. Both write 328 diagnostic
+Errors exit 200; exhausted budgets exit 201. Both write 336 diagnostic
 bytes to stderr: 8 u64 registers, 256 memory bytes, u64 completed IR steps.
 """
 from pathlib import Path
@@ -59,9 +59,12 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
               "trap:", "mov ebp, 200", "diagnostic:"]
     lines += [f"mov QWORD PTR [rbx + {j*8}], {r}" for j, r in enumerate(REGS)]
     lines += ["mov QWORD PTR [rbx + 320], rsi",
+              "mov eax, 1", "mov edi, 2", "lea rsi, [rip + diagnostic_magic]",
+              "mov edx, 8", "syscall",
               "mov eax, 1", "mov edi, 2", "mov rsi, rbx",
               "mov edx, 328", "syscall",
               "mov edi, ebp", "mov eax, 60", "syscall",
+              ".section .rodata", "diagnostic_magic:", '.ascii "NLIRDG01"',
               ".bss", ".balign 16", "state:", ".zero 328"]
     return "\n".join(lines) + "\n"
 
