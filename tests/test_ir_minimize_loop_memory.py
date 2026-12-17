@@ -47,7 +47,12 @@ def loop_evaluator(root):
             return expected, expected
         # r8 is the loop counter (3, 2, 1). Corrupt only on iteration 3.
         # Earlier stores remain correct, so the loop must execute repeatedly.
-        fault = ("cmp r8, 1\\n"\n                 "jne Lfault_normal\\n"\n                 "mov QWORD PTR [rbx + rdi + 64], r9\\n"\n                 "jmp Lfault_done\\n"\n                 "Lfault_normal:\\n" + marker + "\\n"\n                 "Lfault_done:")
+        fault = r"""cmp r8, 1
+jne Lfault_normal
+mov QWORD PTR [rbx + rdi + 64], r9
+jmp Lfault_done
+Lfault_normal:
+""" + marker + "\nLfault_done:"
         asm = asm.replace(marker, fault, 1)
         source.write_text(asm)
         subprocess.run(["gcc", "-nostdlib", "-static", "-no-pie", "-Wl,-e,_start",
