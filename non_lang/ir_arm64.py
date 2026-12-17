@@ -1,7 +1,8 @@
 """AArch64 native backend for IR v0.1; writes full state to stdout.
 
 Output: 8 little-endian u64 registers followed by 256 memory bytes.
-Exit 0 on HALT; 200 on memory/step/fallthrough trap.
+Exit 0 on HALT; 200 on error; 201 on budget exhaustion.
+Errors emit 336 bytes to stderr: 8 u64 registers, 256 memory bytes, u64 steps.
 Requires a native AArch64 Linux GNU assembler/linker.
 """
 from pathlib import Path
@@ -19,10 +20,10 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
     lines += [f"mov x{9+i}, #0" for i in range(8)]
     for pc, ins in enumerate(instructions):
         d,a,b = (f"x{9+v}" for v in (ins.dst, ins.a, ins.b))
-        lines += [f"L{pc}:", "add x20, x20, #1",
+        lines += [f"L{pc}:",
                   f"movz x17, #{max_steps & 65535}",
                   f"movk x17, #{max_steps >> 16}, lsl #16",
-                  "cmp x20, x17", "b.hi trap"]
+                  "cmp x20, x17", "b.hs budget_exhausted", "add x20, x20, #1"]
         if ins.op == CONST:
             lines += [f"movz {d}, #{ins.imm & 65535}",
                       f"movk {d}, #{ins.imm >> 16}, lsl #16"]
@@ -58,8 +59,18 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
                       "mov x8, #64", "svc #0",
                       "cmp x0, #320", "b.ne trap",
                       "mov x0, #0", "mov x8, #93", "svc #0"]
-    lines += ["b trap", "trap:", "mov x0, #200", "mov x8, #93", "svc #0",
-              ".bss", ".balign 16", "state:", ".skip 320"]
+    lines += ["b trap", "budget_exhausted:", "mov x22, #201", "b diagnostic",
+              "trap:", "mov x22, #200", "diagnostic:"]
+    lines += [f"str x{9+i}, [x19, #{i*8}]" for i in range(8)]
+    lines += ["str x20, [x19, #320]",
+              "mov x0, #2", "adrp x1, diagnostic_magic",
+              "add x1, x1, :lo12:diagnostic_magic", "mov x2, #8",
+              "mov x8, #64", "svc #0",
+              "mov x0, #2", "mov x1, x19", "mov x2, #328",
+              "mov x8, #64", "svc #0",
+              "mov x0, x22", "mov x8, #93", "svc #0",
+              ".section .rodata", "diagnostic_magic:", '.ascii "NLIRDG01"',
+              ".bss", ".balign 16", "state:", ".skip 328"]
     return "\n".join(lines) + "\n"
 
 def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000):

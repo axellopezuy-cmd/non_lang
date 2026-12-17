@@ -1,0 +1,80 @@
+"""Native x86-64 differential suite, including deterministic generated programs."""
+import platform
+import random
+import subprocess
+import tempfile
+from pathlib import Path
+from non_lang.ir import (Instruction as I, encode, run, DiagnosticOutcome, CONST, MOV, ADD, SUB,
+                         EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64)
+from non_lang.ir_x86_64 import build, SPILL_COUNT
+from scripts.ir_arm64_differential import cases
+
+SEEDS = (0, 1, 42, 20261217, 0xDEADBEEF)
+GENERATED_PER_SEED = 40
+
+def generated(seed, count=GENERATED_PER_SEED):
+    rng = random.Random(seed)
+    ops = (CONST, MOV, ADD, SUB, EQ, LT_U, LOAD64, STORE64)
+    for index in range(count):
+        # Reserve a HALT and ensure each generated case exercises control flow.
+        length = rng.randint(3, 24)
+        program = []
+        for _ in range(length):
+            op = rng.choice(ops)
+            program.append(I(op, dst=rng.randrange(8), a=rng.randrange(8),
+                             b=rng.randrange(8), imm=rng.getrandbits(32) if op == CONST else 0))
+        # Mix unconditional/conditional and forward/backward edges. All targets
+        # are valid instruction indices; loops are bounded by max_steps.
+        branch_pc = rng.randrange(1, length)
+        branch_op = BR if index % 2 == 0 else BR_IF
+        if index % 4 < 2:
+            target = rng.randrange(0, branch_pc)  # backward edge
+        else:
+            target = rng.randrange(branch_pc + 1, length + 1)  # forward edge, possibly HALT
+        program[branch_pc] = I(branch_op, a=rng.randrange(8), imm=target)
+        # Every fourth case has a second branch to exercise interacting edges.
+        if index % 4 == 3:
+            other = rng.randrange(0, branch_pc)
+            program[other] = I(BR_IF, a=rng.randrange(8), imm=rng.randrange(other + 1, length + 1))
+        program.append(I(HALT, a=0))
+        yield f"seed-{seed}-case-{index}", program
+
+def main():
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        raise RuntimeError("native x86-64 required")
+    total = 0
+    generated_backward = 0
+    generated_budget = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        source, exe = Path(tmp)/"case.S", Path(tmp)/"case.elf"
+        suites = list(cases()) + [item for seed in SEEDS for item in generated(seed)]
+        for name, program in suites:
+            code = encode(program)
+            backward_edges = []
+            expected = run(code, max_steps=1000, diagnostic=True,
+                           on_backward_branch=lambda pc, target: backward_edges.append((pc, target)))
+            budget_exhausted = isinstance(expected, DiagnosticOutcome) and expected.kind == "budget_exhausted"
+            if name.startswith("seed-"):
+                generated_backward += bool(backward_edges)
+                generated_budget += budget_exhausted
+            build(code, source, exe, max_steps=1000)
+            result = subprocess.run([str(exe)], capture_output=True, check=False, timeout=10)
+            if isinstance(expected, DiagnosticOutcome):
+                expected_bytes = (b"NLIRDG01" + b"".join(r.to_bytes(8, "little") for r in expected.registers)
+                                  + expected.memory + expected.steps.to_bytes(8, "little"))
+                expected_code = 201 if expected.kind == "budget_exhausted" else 200
+                assert result.returncode == expected_code and result.stdout == b"" and result.stderr == expected_bytes, (
+                    name, expected.kind, result.returncode, result.stdout.hex(), result.stderr.hex(), expected_bytes.hex())
+            else:
+                expected_bytes = b"".join(r.to_bytes(8, "little") for r in expected.registers) + expected.memory
+                assert result.returncode == 0 and result.stdout == expected_bytes and not result.stderr, (
+                    name, result.returncode, result.stdout.hex(), expected_bytes.hex(), result.stderr.hex())
+            total += 1
+            print("PASS", name)
+    print(f"PASS total={total}, fixed={len(list(cases()))}, generated={len(SEEDS)*GENERATED_PER_SEED}")
+    print(f"coverage generated: executed_backward_branch={generated_backward}/{len(SEEDS)*GENERATED_PER_SEED}, budget_exhausted={generated_budget}/{len(SEEDS)*GENERATED_PER_SEED}")
+    print(f"seed list: {SEEDS}; x86-64 virtual register spills={SPILL_COUNT}")
+    print("NOTE: recursion is not an IR v0.1 operation; trap-state and steady-state benchmarks pending.")
+
+if __name__ == "__main__":
+    main()

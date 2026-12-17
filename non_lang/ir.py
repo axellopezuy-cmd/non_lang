@@ -4,6 +4,9 @@ Instruction: opcode:u8, dst:u8, src1:u8, src2:u8, imm:u32 LE.
 Eight 64-bit registers, initially zero; 256-byte zeroed linear memory.
 All arithmetic wraps mod 2**64. Addresses and branch targets are unsigned.
 Unaligned memory access is defined; bounds errors trap before any write.
+Budget counts completed IR instructions. Before the next instruction, if steps >=
+max_steps, diagnostic mode returns budget_exhausted with the unchanged state.
+Diagnostic mode distinguishes budget_exhausted from error; normal HALT is Result.
 """
 from dataclasses import dataclass
 
@@ -64,7 +67,15 @@ class Result:
     memory: bytes
     steps: int
 
-def run(program: bytes, max_steps: int = 10000) -> Result:
+@dataclass(frozen=True)
+class DiagnosticOutcome:
+    """Terminal outcome for differential tests; no stdout payload on failure."""
+    kind: str  # "budget_exhausted" or "error"
+    registers: tuple
+    memory: bytes
+    steps: int
+
+def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnostic=False) -> Result:
     instructions = decode(program)
     if max_steps <= 0:
         raise ValueError("max_steps must be positive")
@@ -72,11 +83,17 @@ def run(program: bytes, max_steps: int = 10000) -> Result:
     memory = bytearray(MEMORY_SIZE)
     pc = 0
     steps = 0
+    def terminate(kind, message):
+        if diagnostic:
+            return DiagnosticOutcome(kind, tuple(regs), bytes(memory), steps)
+        raise IRTrap(message)
+
     while True:
+        # Count completed IR instructions; do not execute instruction max_steps + 1.
         if steps >= max_steps:
-            raise IRTrap("instruction budget exceeded")
+            return terminate("budget_exhausted", "instruction budget exceeded")
         if pc >= len(instructions):
-            raise IRTrap("fell off end of program")
+            return terminate("error", "fell off end of program")
         i = instructions[pc]
         steps += 1
         next_pc = pc + 1
@@ -102,9 +119,11 @@ def run(program: bytes, max_steps: int = 10000) -> Result:
         elif i.op in (LOAD64, STORE64):
             addr = regs[i.a]
             if addr > MEMORY_SIZE - 8:
-                raise IRTrap(f"out-of-bounds memory access at {addr}")
+                return terminate("error", f"out-of-bounds memory access at {addr}")
             if i.op == LOAD64:
                 regs[i.dst] = int.from_bytes(memory[addr:addr+8], "little")
             else:
                 memory[addr:addr+8] = regs[i.b].to_bytes(8, "little")
+        if on_backward_branch is not None and next_pc < pc and i.op in (BR, BR_IF):
+            on_backward_branch(pc, next_pc)
         pc = next_pc
