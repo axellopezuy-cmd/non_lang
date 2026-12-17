@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from non_lang.ir import (Instruction as I, encode, run, IRTrap,
+from non_lang.ir import (Instruction as I, encode, run, DiagnosticOutcome,
                          CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64)
 from non_lang.ir_arm64 import build
 
@@ -39,21 +39,22 @@ def main():
         for name,program in cases():
             code=encode(program)
             t=time.perf_counter()
-            try:
-                expected=run(code, max_steps=1000)
-            except IRTrap:
-                expected=None
+            expected=run(code, max_steps=1000, diagnostic=True)
             elapsed_reference+=time.perf_counter()-t
             build(code,src,exe,max_steps=1000)
             t=time.perf_counter()
             result=subprocess.run([str(exe)],capture_output=True,check=False)
             elapsed_native+=time.perf_counter()-t
-            if expected is None:
-                assert result.returncode==200 and not result.stdout, (name,result.returncode,result.stdout.hex())
+            if isinstance(expected, DiagnosticOutcome):
+                expected_bytes=(b"".join(r.to_bytes(8,"little") for r in expected.registers)
+                                +expected.memory+expected.steps.to_bytes(8,"little"))
+                expected_code=201 if expected.kind=="budget_exhausted" else 200
+                assert result.returncode==expected_code and not result.stdout and result.stderr==expected_bytes, (
+                    name,expected.kind,result.returncode,result.stdout.hex(),result.stderr.hex(),expected_bytes.hex())
             else:
                 expected_bytes=(b"".join(r.to_bytes(8,"little") for r in expected.registers)+expected.memory)
-                assert result.returncode==0 and result.stdout==expected_bytes, (
-                    name,result.returncode,result.stdout.hex(),expected_bytes.hex())
+                assert result.returncode==0 and result.stdout==expected_bytes and not result.stderr, (
+                    name,result.returncode,result.stdout.hex(),expected_bytes.hex(),result.stderr.hex())
             print("PASS",name)
     print("spill count: ARM64=0 (eight virtual regs allocated x9-x16)")
     print(f"timing exploratory, includes process startup: native={elapsed_native:.6f}s interpreter={elapsed_reference:.6f}s")
