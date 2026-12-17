@@ -4,7 +4,7 @@ import random
 import subprocess
 import tempfile
 from pathlib import Path
-from non_lang.ir import (Instruction as I, encode, run, IRTrap, CONST, MOV, ADD, SUB,
+from non_lang.ir import (Instruction as I, encode, run, DiagnosticOutcome, CONST, MOV, ADD, SUB,
                          EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64)
 from non_lang.ir_x86_64 import build, SPILL_COUNT
 from scripts.ir_arm64_differential import cases
@@ -51,23 +51,24 @@ def main():
         for name, program in suites:
             code = encode(program)
             backward_edges = []
-            budget_exhausted = False
-            try:
-                expected = run(code, max_steps=1000, on_backward_branch=lambda pc, target: backward_edges.append((pc, target)))
-            except IRTrap as exc:
-                expected = None
-                budget_exhausted = str(exc) == "instruction budget exceeded"
+            expected = run(code, max_steps=1000, diagnostic=True,
+                           on_backward_branch=lambda pc, target: backward_edges.append((pc, target)))
+            budget_exhausted = isinstance(expected, DiagnosticOutcome) and expected.kind == "budget_exhausted"
             if name.startswith("seed-"):
                 generated_backward += bool(backward_edges)
                 generated_budget += budget_exhausted
             build(code, source, exe, max_steps=1000)
             result = subprocess.run([str(exe)], capture_output=True, check=False, timeout=10)
-            if expected is None:
-                assert result.returncode == 200 and not result.stdout, (name, result.returncode, result.stdout.hex())
+            if isinstance(expected, DiagnosticOutcome):
+                expected_bytes = (b"".join(r.to_bytes(8, "little") for r in expected.registers)
+                                  + expected.memory + expected.steps.to_bytes(8, "little"))
+                expected_code = 201 if expected.kind == "budget_exhausted" else 200
+                assert result.returncode == expected_code and result.stdout == b"" and result.stderr == expected_bytes, (
+                    name, expected.kind, result.returncode, result.stdout.hex(), result.stderr.hex(), expected_bytes.hex())
             else:
                 expected_bytes = b"".join(r.to_bytes(8, "little") for r in expected.registers) + expected.memory
-                assert result.returncode == 0 and result.stdout == expected_bytes, (
-                    name, result.returncode, result.stdout.hex(), expected_bytes.hex())
+                assert result.returncode == 0 and result.stdout == expected_bytes and not result.stderr, (
+                    name, result.returncode, result.stdout.hex(), expected_bytes.hex(), result.stderr.hex())
             total += 1
             print("PASS", name)
     print(f"PASS total={total}, fixed={len(list(cases()))}, generated={len(SEEDS)*GENERATED_PER_SEED}")
