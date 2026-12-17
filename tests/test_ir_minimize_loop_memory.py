@@ -77,6 +77,15 @@ class LoopMemoryFaultTest(unittest.TestCase):
                                                  exception_report=report)
             self.assertLess(len(decode(reduced)), len(decode(original)))
             self.assertEqual(signature(*evaluate(reduced, BUDGET)), baseline)
+            reduced_back_edges = []
+            run(reduced, max_steps=BUDGET, diagnostic=True,
+                on_backward_branch=lambda pc, target: reduced_back_edges.append((pc, target)))
+            reduced_iterations = len(reduced_back_edges) + 1
+            print(f"reduced_loop_iterations={reduced_iterations}; "
+                  f"backward_branches={len(reduced_back_edges)}; "
+                  f"rejected_by_exception={report['rejected_by_exception']}")
+            self.assertGreaterEqual(reduced_iterations, 3,
+                                    "reduced case must execute at least three loop iterations")
             self.assertEqual(report["rejected_by_exception"], 0, report)
             self.assertGreater(attempts, 0)
             path = root / "loop-memory-regression.json"
