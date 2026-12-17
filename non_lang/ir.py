@@ -14,9 +14,10 @@ MASK = (1 << 64) - 1
 REGISTERS = 8
 MEMORY_SIZE = 256
 INSTRUCTION_SIZE = 8
+RETURN_STACK_LIMIT = 32
 # Explicit comparison result, never implicit condition flags.
-CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64 = range(1, 12)
-OPS = {CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64}
+CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET = range(1, 14)
+OPS = {CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET}
 
 class IRValidationError(ValueError):
     pass
@@ -54,9 +55,9 @@ def verify(program):
             raise IRValidationError(f"invalid immediate at {pc}")
         if any(not 0 <= r < REGISTERS for r in (i.dst, i.a, i.b)):
             raise IRValidationError(f"invalid register at {pc}")
-        if i.op in (BR, BR_IF) and i.imm >= len(program):
+        if i.op in (BR, BR_IF, CALL) and i.imm >= len(program):
             raise IRValidationError(f"branch target outside program at {pc}")
-        if i.op in (BR, BR_IF) and i.imm < 0:
+        if i.op in (BR, BR_IF, CALL) and i.imm < 0:
             raise IRValidationError(f"negative branch target at {pc}")
     return True
 
@@ -83,6 +84,7 @@ def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnos
     memory = bytearray(MEMORY_SIZE)
     pc = 0
     steps = 0
+    return_stack = []
     def terminate(kind, message):
         if diagnostic:
             return DiagnosticOutcome(kind, tuple(regs), bytes(memory), steps)
@@ -114,6 +116,15 @@ def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnos
         elif i.op == BR_IF:
             if regs[i.a] != 0:
                 next_pc = i.imm
+        elif i.op == CALL:
+            if len(return_stack) >= RETURN_STACK_LIMIT:
+                return terminate("error", "return stack overflow")
+            return_stack.append(pc + 1)
+            next_pc = i.imm
+        elif i.op == RET:
+            if not return_stack:
+                return terminate("error", "return without call")
+            next_pc = return_stack.pop()
         elif i.op == HALT:
             return Result(regs[i.a] & 255, tuple(regs), bytes(memory), steps)
         elif i.op in (LOAD64, STORE64):
