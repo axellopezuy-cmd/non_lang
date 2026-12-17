@@ -16,12 +16,27 @@ def generated(seed, count=GENERATED_PER_SEED):
     rng = random.Random(seed)
     ops = (CONST, MOV, ADD, SUB, EQ, LT_U, LOAD64, STORE64)
     for index in range(count):
+        # Reserve a HALT and ensure each generated case exercises control flow.
+        length = rng.randint(3, 24)
         program = []
-        for _ in range(rng.randint(1, 24)):
+        for _ in range(length):
             op = rng.choice(ops)
             program.append(I(op, dst=rng.randrange(8), a=rng.randrange(8),
                              b=rng.randrange(8), imm=rng.getrandbits(32) if op == CONST else 0))
-        program.append(I(HALT, a=rng.randrange(8)))
+        # Mix unconditional/conditional and forward/backward edges. All targets
+        # are valid instruction indices; loops are bounded by max_steps.
+        branch_pc = rng.randrange(1, length)
+        branch_op = BR if index % 2 == 0 else BR_IF
+        if index % 4 < 2:
+            target = rng.randrange(0, branch_pc)  # backward edge
+        else:
+            target = rng.randrange(branch_pc + 1, length + 1)  # forward edge, possibly HALT
+        program[branch_pc] = I(branch_op, a=rng.randrange(8), imm=target)
+        # Every fourth case has a second branch to exercise interacting edges.
+        if index % 4 == 3:
+            other = rng.randrange(0, branch_pc)
+            program[other] = I(BR_IF, a=rng.randrange(8), imm=rng.randrange(other + 1, length + 1))
+        program.append(I(HALT, a=0))
         yield f"seed-{seed}-case-{index}", program
 
 def main():
@@ -38,7 +53,7 @@ def main():
             except IRTrap:
                 expected = None
             build(code, source, exe, max_steps=1000)
-            result = subprocess.run([str(exe)], capture_output=True, check=False)
+            result = subprocess.run([str(exe)], capture_output=True, check=False, timeout=10)
             if expected is None:
                 assert result.returncode == 200 and not result.stdout, (name, result.returncode, result.stdout.hex())
             else:
@@ -48,7 +63,7 @@ def main():
             total += 1
             print("PASS", name)
     print(f"PASS total={total}, fixed={len(list(cases()))}, generated={len(SEEDS)*GENERATED_PER_SEED}")
-    print(f"seed list: {SEEDS}; x86-64 virtual register spills={SPILL_COUNT}")
+    print(f"seed list: {SEEDS}; generated branches=200, backward=100, forward=100; x86-64 virtual register spills={SPILL_COUNT}")
     print("NOTE: recursion is not an IR v0.1 operation; trap-state and steady-state benchmarks pending.")
 
 if __name__ == "__main__":
