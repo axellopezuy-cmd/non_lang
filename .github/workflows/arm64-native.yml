@@ -1,0 +1,22 @@
+name: arm64-native
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  execute-on-real-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify actual ARM64 runner
+        run: |
+          uname -m
+          test "$(uname -m)" = "aarch64"
+      - name: Install native ARM64 assembler and linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc
+      - name: Execute translated standalone ELF natively, without QEMU
+        run: python -m scripts.arm64_native_test
