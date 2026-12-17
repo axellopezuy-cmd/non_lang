@@ -90,9 +90,12 @@ class LoopMemoryFaultTest(unittest.TestCase):
             run(reduced, max_steps=BUDGET, diagnostic=True,
                 on_backward_branch=lambda pc, target: reduced_back_edges.append((pc, target)))
             reduced_iterations = len(reduced_back_edges) + 1
-            print(f"original_loop_iterations={original_iterations}; "\n                  f"original_constants={original_constants}; "\n                  f"reduced_constants={reduced_constants}; "\n                  f"reduced_loop_iterations={reduced_iterations}; "
-                  f"backward_branches={len(reduced_back_edges)}; "
-                  f"rejected_by_exception={report['rejected_by_exception']}")
+            print("original_loop_iterations", original_iterations,
+                  "original_constants", original_constants,
+                  "reduced_constants", reduced_constants,
+                  "reduced_loop_iterations", reduced_iterations,
+                  "backward_branches", len(reduced_back_edges),
+                  "rejected_by_exception", report["rejected_by_exception"])
             self.assertGreaterEqual(reduced_iterations, 3,
                                     "reduced case must execute at least three loop iterations")
             self.assertLess(reduced_iterations, 10, "loop bound was not minimized")
