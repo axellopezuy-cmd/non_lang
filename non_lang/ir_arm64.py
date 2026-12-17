@@ -2,7 +2,7 @@
 
 Output: 8 little-endian u64 registers followed by 256 memory bytes.
 Exit 0 on HALT; 200 on error; 201 on budget exhaustion.
-Errors emit 328 bytes to stderr: 8 u64 registers, 256 memory bytes, u64 steps.
+Errors emit 336 bytes to stderr: 8 u64 registers, 256 memory bytes, u64 steps.
 Requires a native AArch64 Linux GNU assembler/linker.
 """
 from pathlib import Path
@@ -63,9 +63,13 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
               "trap:", "mov x22, #200", "diagnostic:"]
     lines += [f"str x{9+i}, [x19, #{i*8}]" for i in range(8)]
     lines += ["str x20, [x19, #320]",
+              "mov x0, #2", "adrp x1, diagnostic_magic",
+              "add x1, x1, :lo12:diagnostic_magic", "mov x2, #8",
+              "mov x8, #64", "svc #0",
               "mov x0, #2", "mov x1, x19", "mov x2, #328",
               "mov x8, #64", "svc #0",
               "mov x0, x22", "mov x8, #93", "svc #0",
+              ".section .rodata", "diagnostic_magic:", '.ascii "NLIRDG01"',
               ".bss", ".balign 16", "state:", ".skip 328"]
     return "\n".join(lines) + "\n"
 
