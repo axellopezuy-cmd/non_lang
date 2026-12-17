@@ -1,0 +1,17 @@
+name: ir-x86-64-differential
+on:
+  push:
+    branches: [lab20-x86-64]
+  workflow_dispatch:
+jobs:
+  native-differential:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify x86-64 native hardware
+        run: test "$(uname -m)" = "x86_64"
+      - name: Compare x86-64 native against reference interpreter
+        run: python -m scripts.ir_x86_64_differential
