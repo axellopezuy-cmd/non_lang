@@ -14,9 +14,11 @@ jobs:
         run: |
           uname -m
           test "$(uname -m)" = "aarch64"
-      - name: Install native ARM64 assembler and linker
+      - name: Install ARM64 compiler and x86-64 cross assembler/linker
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc
+          sudo apt-get install -y gcc binutils-x86-64-linux-gnu
       - name: Execute translated standalone ELF natively, without QEMU
         run: python -m scripts.arm64_native_test
+      - name: Translate externally assembled x86-64 ELF and execute natively
+        run: python -m scripts.arm64_external_elf_test
