@@ -24,3 +24,5 @@ jobs:
         run: python -m scripts.arm64_memory_test
       - name: Execute translated conditional branch under QEMU
         run: python -m scripts.arm64_branch_test
+      - name: Translate raw binary file and execute under QEMU
+        run: python -m scripts.arm64_raw_binary_test
