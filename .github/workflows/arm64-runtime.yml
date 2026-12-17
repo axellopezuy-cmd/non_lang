@@ -20,3 +20,5 @@ jobs:
         run: python -m scripts.arm64_runtime_test
       - name: Execute translated instruction sequence under QEMU
         run: python -m scripts.arm64_sequence_test
+      - name: Execute translated memory access under QEMU
+        run: python -m scripts.arm64_memory_test
