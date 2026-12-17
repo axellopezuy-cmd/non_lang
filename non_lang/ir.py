@@ -1,0 +1,110 @@
+"""non_lang IR v0.1: fixed-width portable bytecode and reference interpreter.
+
+Instruction: opcode:u8, dst:u8, src1:u8, src2:u8, imm:u32 LE.
+Eight 64-bit registers, initially zero; 256-byte zeroed linear memory.
+All arithmetic wraps mod 2**64. Addresses and branch targets are unsigned.
+Unaligned memory access is defined; bounds errors trap before any write.
+"""
+from dataclasses import dataclass
+
+MASK = (1 << 64) - 1
+REGISTERS = 8
+MEMORY_SIZE = 256
+INSTRUCTION_SIZE = 8
+# Explicit comparison result, never implicit condition flags.
+CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64 = range(1, 12)
+OPS = {CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64}
+
+class IRValidationError(ValueError):
+    pass
+
+class IRTrap(RuntimeError):
+    pass
+
+@dataclass(frozen=True)
+class Instruction:
+    op: int
+    dst: int = 0
+    a: int = 0
+    b: int = 0
+    imm: int = 0
+
+def encode(instructions):
+    return b"".join(bytes((i.op, i.dst, i.a, i.b)) + i.imm.to_bytes(4, "little") for i in instructions)
+
+def decode(data: bytes):
+    if not data or len(data) % INSTRUCTION_SIZE:
+        raise IRValidationError("program must contain complete 8-byte instructions")
+    instructions = [Instruction(data[p], data[p+1], data[p+2], data[p+3],
+                                int.from_bytes(data[p+4:p+8], "little"))
+                    for p in range(0, len(data), INSTRUCTION_SIZE)]
+    verify(instructions)
+    return instructions
+
+def verify(program):
+    if not program:
+        raise IRValidationError("empty program")
+    for pc, i in enumerate(program):
+        if i.op not in OPS:
+            raise IRValidationError(f"unknown opcode at {pc}")
+        if not 0 <= i.imm < (1 << 32):
+            raise IRValidationError(f"invalid immediate at {pc}")
+        if any(not 0 <= r < REGISTERS for r in (i.dst, i.a, i.b)):
+            raise IRValidationError(f"invalid register at {pc}")
+        if i.op in (BR, BR_IF) and i.imm >= len(program):
+            raise IRValidationError(f"branch target outside program at {pc}")
+        if i.op in (BR, BR_IF) and i.imm < 0:
+            raise IRValidationError(f"negative branch target at {pc}")
+    return True
+
+@dataclass(frozen=True)
+class Result:
+    exit_code: int
+    registers: tuple
+    memory: bytes
+    steps: int
+
+def run(program: bytes, max_steps: int = 10000) -> Result:
+    instructions = decode(program)
+    if max_steps <= 0:
+        raise ValueError("max_steps must be positive")
+    regs = [0] * REGISTERS
+    memory = bytearray(MEMORY_SIZE)
+    pc = 0
+    steps = 0
+    while True:
+        if steps >= max_steps:
+            raise IRTrap("instruction budget exceeded")
+        if pc >= len(instructions):
+            raise IRTrap("fell off end of program")
+        i = instructions[pc]
+        steps += 1
+        next_pc = pc + 1
+        if i.op == CONST:
+            regs[i.dst] = i.imm
+        elif i.op == MOV:
+            regs[i.dst] = regs[i.a]
+        elif i.op == ADD:
+            regs[i.dst] = (regs[i.a] + regs[i.b]) & MASK
+        elif i.op == SUB:
+            regs[i.dst] = (regs[i.a] - regs[i.b]) & MASK
+        elif i.op == EQ:
+            regs[i.dst] = int(regs[i.a] == regs[i.b])
+        elif i.op == LT_U:
+            regs[i.dst] = int(regs[i.a] < regs[i.b])
+        elif i.op == BR:
+            next_pc = i.imm
+        elif i.op == BR_IF:
+            if regs[i.a] != 0:
+                next_pc = i.imm
+        elif i.op == HALT:
+            return Result(regs[i.a] & 255, tuple(regs), bytes(memory), steps)
+        elif i.op in (LOAD64, STORE64):
+            addr = regs[i.a]
+            if addr > MEMORY_SIZE - 8:
+                raise IRTrap(f"out-of-bounds memory access at {addr}")
+            if i.op == LOAD64:
+                regs[i.dst] = int.from_bytes(memory[addr:addr+8], "little")
+            else:
+                memory[addr:addr+8] = regs[i.b].to_bytes(8, "little")
+        pc = next_pc
