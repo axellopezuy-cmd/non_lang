@@ -1,16 +1,19 @@
-"""Translate supported raw x86 bytes or extract instructions from restricted ELF64."""
+"""Translate restricted x86 machine bytes to raw ARM64 or standalone ELF."""
 import argparse
 from pathlib import Path
 from .translator import translate, UnsupportedInstruction
 from .elf import extract_entry_code, UnsupportedELF
+from .standalone import build_standalone
 
 def main():
-    parser = argparse.ArgumentParser(description="Translate restricted x86-64 machine code to raw AArch64")
+    parser = argparse.ArgumentParser(description="Translate restricted x86-64 machine code")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--input", type=Path, help="raw x86-64 machine-code file")
     source.add_argument("--elf", type=Path, help="restricted static ELF64 x86-64 executable")
     source.add_argument("--hex", dest="hex_bytes", help="hexadecimal x86-64 machine bytes")
-    parser.add_argument("--output", type=Path, help="write raw AArch64 instruction bytes")
+    parser.add_argument("--output", type=Path, help="output file")
+    parser.add_argument("--standalone", action="store_true", help="generate Linux AArch64 ELF executable")
+    parser.add_argument("--initial-rax", type=int, default=0, help="initial X0/RAX value (0..65535)")
     args = parser.parse_args()
     try:
         if args.elf:
@@ -19,13 +22,21 @@ def main():
             code = args.input.read_bytes()
         else:
             code = bytes.fromhex(args.hex_bytes)
-        result = translate(code)
-        if args.output:
-            args.output.write_bytes(result)
-            print(f"Translated {len(code)} x86 bytes into {len(result)} ARM64 bytes")
+        if args.standalone:
+            if not args.output:
+                parser.error("--standalone requires --output")
+            build_standalone(code, args.output, args.initial_rax)
+            print(f"Generated standalone ARM64 ELF: {args.output}")
         else:
-            print(result.hex())
-    except (OSError, ValueError, UnsupportedInstruction, UnsupportedELF) as exc:
+            if args.initial_rax:
+                parser.error("--initial-rax requires --standalone")
+            result = translate(code)
+            if args.output:
+                args.output.write_bytes(result)
+                print(f"Translated {len(code)} x86 bytes into {len(result)} ARM64 bytes")
+            else:
+                print(result.hex())
+    except (OSError, ValueError, UnsupportedInstruction, UnsupportedELF, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
 
 if __name__ == "__main__":

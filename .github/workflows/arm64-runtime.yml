@@ -26,3 +26,5 @@ jobs:
         run: python -m scripts.arm64_branch_test
       - name: Translate raw binary file and execute under QEMU
         run: python -m scripts.arm64_raw_binary_test
+      - name: Execute standalone ARM64 ELF under QEMU (no C harness)
+        run: python -m scripts.arm64_standalone_test
