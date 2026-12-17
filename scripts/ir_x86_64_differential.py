@@ -4,7 +4,7 @@ import random
 import subprocess
 import tempfile
 from pathlib import Path
-from non_lang.ir import (Instruction as I, encode, run, DiagnosticOutcome, CALL, RET, CONST, MOV, ADD, SUB,
+from non_lang.ir import (Instruction as I, encode, run, DiagnosticOutcome, CALL, RET, RETURN_STACK_LIMIT, CONST, MOV, ADD, SUB,
                          EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64)
 from non_lang.ir_x86_64 import build, SPILL_COUNT
 from scripts.ir_arm64_differential import cases
@@ -47,20 +47,23 @@ def main():
     generated_budget = 0
     with tempfile.TemporaryDirectory() as tmp:
         source, exe = Path(tmp)/"case.S", Path(tmp)/"case.elf"
-        # TODO(lab21): restore CALL/RET cases once x86-64 implements them.
-        supported_cases = [(name, prog) for name, prog in cases()
-                           if all(ins.op not in (CALL, RET) for ins in prog)]
-        suites = supported_cases + [item for seed in SEEDS for item in generated(seed)]
+        shared_cases = list(cases())
+        suites = shared_cases + [item for seed in SEEDS for item in generated(seed)]
         for name, program in suites:
             code = encode(program)
             backward_edges = []
-            expected = run(code, max_steps=1000, diagnostic=True,
+            budget = RETURN_STACK_LIMIT if name == 'call-budget-before-33' else 1000
+            expected = run(code, max_steps=budget, diagnostic=True,
                            on_backward_branch=lambda pc, target: backward_edges.append((pc, target)))
             budget_exhausted = isinstance(expected, DiagnosticOutcome) and expected.kind == "budget_exhausted"
             if name.startswith("seed-"):
                 generated_backward += bool(backward_edges)
                 generated_budget += budget_exhausted
-            build(code, source, exe, max_steps=1000)
+            if name == 'call-overflow-33':
+                assert isinstance(expected, DiagnosticOutcome) and expected.kind == 'error' and expected.steps == 33
+            if name == 'call-budget-before-33':
+                assert isinstance(expected, DiagnosticOutcome) and expected.kind == 'budget_exhausted' and expected.steps == 32
+            build(code, source, exe, max_steps=budget)
             result = subprocess.run([str(exe)], capture_output=True, check=False, timeout=10)
             if isinstance(expected, DiagnosticOutcome):
                 expected_bytes = (b"NLIRDG01" + b"".join(r.to_bytes(8, "little") for r in expected.registers)
@@ -73,11 +76,11 @@ def main():
                 assert result.returncode == 0 and result.stdout == expected_bytes and not result.stderr, (
                     name, result.returncode, result.stdout.hex(), expected_bytes.hex(), result.stderr.hex())
             total += 1
-            print("PASS", name)
-    print(f"PASS total={total}, fixed={len(supported_cases)}, generated={len(SEEDS)*GENERATED_PER_SEED}")
+            print('PASS', name, 'steps=', expected.steps, 'kind=', getattr(expected, 'kind', 'halt'), flush=True)
+    print(f"PASS total={total}, fixed={len(shared_cases)}, generated={len(SEEDS)*GENERATED_PER_SEED}")
     print(f"coverage generated: executed_backward_branch={generated_backward}/{len(SEEDS)*GENERATED_PER_SEED}, budget_exhausted={generated_budget}/{len(SEEDS)*GENERATED_PER_SEED}")
     print(f"seed list: {SEEDS}; x86-64 virtual register spills={SPILL_COUNT}")
-    print("NOTE: recursion is not an IR v0.1 operation; trap-state and steady-state benchmarks pending.")
+    print("NOTE: timing benchmarks pending; CALL/RET cases restored.")
 
 if __name__ == "__main__":
     main()
