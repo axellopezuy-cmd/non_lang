@@ -1,7 +1,9 @@
 """Linux x86-64 backend for IR v0.1. Native differential state protocol.
 
 Eight virtual registers occupy r8-r15. No virtual-register spills.
-HALT writes 8 u64 registers and 256 memory bytes; traps exit 200.
+HALT writes 8 u64 registers and 256 memory bytes to stdout.
+Errors exit 200; exhausted budgets exit 201. Both write 328 diagnostic
+bytes to stderr: 8 u64 registers, 256 memory bytes, u64 completed IR steps.
 """
 from pathlib import Path
 import subprocess
@@ -19,7 +21,7 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
     lines += [f"xor {r}, {r}" for r in REGS]
     for pc, i in enumerate(program):
         d, a, b = (REGS[v] for v in (i.dst, i.a, i.b))
-        lines += [f"L{pc}:", "inc rsi", f"cmp rsi, {max_steps}", "ja trap"]
+        lines += [f"L{pc}:", f"cmp rsi, {max_steps}", "jae budget_exhausted", "inc rsi"]
         if i.op == CONST:
             lines.append(f"mov {d}d, {i.imm}" if False else f"mov {d}, {i.imm}")
             # mov r64, unsigned imm32 is sign-extended by GAS; use eax then mov for high-bit constants.
@@ -53,8 +55,14 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
             lines += ["mov eax, 1", "mov edi, 1", "mov rsi, rbx",
                       "mov edx, 320", "syscall", "cmp rax, 320", "jne trap",
                       "xor edi, edi", "mov eax, 60", "syscall"]
-    lines += ["jmp trap", "trap:", "mov edi, 200", "mov eax, 60", "syscall",
-              ".bss", ".balign 16", "state:", ".zero 320"]
+    lines += ["jmp trap", "budget_exhausted:", "mov ebp, 201", "jmp diagnostic",
+              "trap:", "mov ebp, 200", "diagnostic:"]
+    lines += [f"mov QWORD PTR [rbx + {j*8}], {r}" for j, r in enumerate(REGS)]
+    lines += ["mov QWORD PTR [rbx + 320], rsi",
+              "mov eax, 1", "mov edi, 2", "mov rsi, rbx",
+              "mov edx, 328", "syscall",
+              "mov edi, ebp", "mov eax, 60", "syscall",
+              ".bss", ".balign 16", "state:", ".zero 328"]
     return "\n".join(lines) + "\n"
 
 def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000):
