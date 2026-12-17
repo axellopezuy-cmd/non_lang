@@ -60,7 +60,7 @@ def main():
             build(code, source, exe, max_steps=1000)
             result = subprocess.run([str(exe)], capture_output=True, check=False, timeout=10)
             if isinstance(expected, DiagnosticOutcome):
-                expected_bytes = (b"".join(r.to_bytes(8, "little") for r in expected.registers)
+                expected_bytes = (b"NLIRDG01" + b"".join(r.to_bytes(8, "little") for r in expected.registers)
                                   + expected.memory + expected.steps.to_bytes(8, "little"))
                 expected_code = 201 if expected.kind == "budget_exhausted" else 200
                 assert result.returncode == expected_code and result.stdout == b"" and result.stderr == expected_bytes, (
