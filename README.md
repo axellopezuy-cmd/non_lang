@@ -1,23 +1,23 @@
 # non_lang
 
-Experimental binary-to-binary translator: x86-64 machine-code bytes to AArch64 machine-code bytes.
+Experimental x86-64 machine bytes → AArch64 machine bytes translator, without a source language or a source-level compiler.
 
-## Scope (first milestone)
+## Milestone 2: first condition flags
 
-A deliberately restricted proof of concept: translate the exact x86-64 instruction `48 83 C0 ib` (`ADD RAX, imm8`) into AArch64 `ADD X0, X0, #imm` when the immediate is nonnegative. The mapping RAX → X0 is a test convention, **not** a complete ABI or CPU-state mapping.
+Supported input: exactly `48 83 C0 ib` (`ADD RAX, imm8`) with signed imm8 from 0 through 127. Test convention: RAX maps to X0.
 
-**Important:** x86 ADD updates condition flags; AArch64 ADD without S does not. Therefore this is **not yet semantically equivalent** for programs that observe flags. The translator rejects unsupported instructions and negative immediates. It does not run binaries, parse ELF, translate memory accesses or support arbitrary control flow.
-
-## Run
+Example:
 
 ```sh
-python3 -m unittest discover -s tests -v
 python3 -m non_lang 4883c005
-# 00140091
+# 001400b1
+python3 -m unittest discover -s tests -v
 ```
 
-The output is the little-endian encoding of `add x0, x0, #5`. The first milestone verifies **encoding**, not full-program portability.
+The output encodes `ADDS X0, X0, #5` (little-endian). Unlike `ADD`, `ADDS` updates ARM64 NZCV. For this restricted addition, ARM N/Z/C/V correspond to x86 SF/ZF/CF/OF respectively.
 
-## Next milestones
+**Not yet semantically complete:** x86 PF (parity) and AF (auxiliary carry) are not computed; the translated instruction is only equivalent for consumers that do not observe these flags. The translator rejects other instructions, negative immediates and extra bytes. It does not parse ELF files, execute translated code, emulate memory, or support branches.
 
-Implement explicit x86 CPU state (registers, flags, memory), a semantic test oracle, more instructions, basic-block translation and then an executable loader. Only execute translated code in an isolated test environment.
+## Next
+
+Build an explicit x86 state model including PF and AF, compare against an x86 reference executor, and validate AArch64 execution in an isolated emulator before translating multi-instruction blocks.
