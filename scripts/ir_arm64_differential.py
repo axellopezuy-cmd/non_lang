@@ -5,7 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 from non_lang.ir import (Instruction as I, encode, run, DiagnosticOutcome,
-                         CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64)
+                         CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, RETURN_STACK_LIMIT)
 from non_lang.ir_arm64 import build
 
 def cases():
@@ -28,6 +28,19 @@ def cases():
                        I(STORE64,a=0,b=1),I(CONST,2,imm=2),
                        I(LOAD64,dst=3,a=2),I(HALT,a=3)]
 
+    # CALL/RET edge cases share the same state and diagnostic protocol.
+    yield "call-single", [I(CALL,imm=3),I(HALT,a=0),I(HALT),
+                          I(CONST,0,imm=7),I(RET)]
+    yield "call-nested", [I(CALL,imm=3),I(HALT,a=0),I(HALT),
+                          I(CONST,0,imm=2),I(CALL,imm=7),
+                          I(CONST,1,imm=5),I(RET),
+                          I(CONST,2,imm=9),I(RET)]
+    yield "ret-empty", [I(RET)]
+    yield "call-overflow-33", [I(CALL,imm=0)]
+    yield "call-budget-before-33", [I(CALL,imm=0)]
+    yield "halt-pending-call", [I(CALL,imm=2),I(HALT),I(HALT)]
+    yield "call-return-fallthrough", [I(CALL,imm=2),I(HALT),I(RET)]
+
 def main():
     if platform.machine().lower() not in ("aarch64","arm64"):
         raise RuntimeError("native ARM64 required")
@@ -41,7 +54,7 @@ def main():
             t=time.perf_counter()
             expected=run(code, max_steps=1000, diagnostic=True)
             elapsed_reference+=time.perf_counter()-t
-            build(code,src,exe,max_steps=1000)
+            build(code,src,exe,max_steps=budget)
             t=time.perf_counter()
             result=subprocess.run([str(exe)],capture_output=True,check=False)
             elapsed_native+=time.perf_counter()-t
