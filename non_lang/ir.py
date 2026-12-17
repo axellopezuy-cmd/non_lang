@@ -64,7 +64,7 @@ class Result:
     memory: bytes
     steps: int
 
-def run(program: bytes, max_steps: int = 10000) -> Result:
+def run(program: bytes, max_steps: int = 10000, on_backward_branch=None) -> Result:
     instructions = decode(program)
     if max_steps <= 0:
         raise ValueError("max_steps must be positive")
@@ -107,4 +107,6 @@ def run(program: bytes, max_steps: int = 10000) -> Result:
                 regs[i.dst] = int.from_bytes(memory[addr:addr+8], "little")
             else:
                 memory[addr:addr+8] = regs[i.b].to_bytes(8, "little")
+        if on_backward_branch is not None and next_pc < pc and i.op in (BR, BR_IF):
+            on_backward_branch(pc, next_pc)
         pc = next_pc
