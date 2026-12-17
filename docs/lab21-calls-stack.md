@@ -15,6 +15,14 @@ Proposed IR semantics (to validate in tests before backend changes):
 - The return-address stack is distinct from the 256-byte data memory; this avoids changing existing LOAD64/STORE64 semantics.
 - Existing eight virtual registers are shared across calls for the first slice. A later explicit calling convention will define arguments, return values, caller/callee-saved registers and frame-local storage. Do not claim spills are measured before that convention exists.
 
+## Normative edge cases (reference interpreter)
+
+- The return stack holds at most **32 saved return addresses**. A CALL executed while 32 entries are already present is the **33rd CALL**: it fails **before pushing** its return address, leaves the stack unchanged, and still counts as one completed IR step. In diagnostic mode this is `error`; otherwise it raises `IRTrap`.
+- `RET` with an empty return stack fails as `error` and counts one completed step.
+- `HALT` with pending return addresses is a **normal termination** (`Result`); the remaining logical return stack is discarded. `HALT` counts one completed step.
+- Every CALL and RET consumes one instruction-budget step; the budget is checked **before** executing the next instruction. If exhausted, no further stack mutation occurs.
+- The logical return stack is **not** the machine call stack and cannot be overwritten by IR `STORE64`. This is a deliberate semantic simplification, not a model of stack-memory corruption or native spill cost.
+
 ## Required differential tests
 
 1. Single CALL to a subroutine that updates a register, RET to HALT; exact reference/native register and memory state.
