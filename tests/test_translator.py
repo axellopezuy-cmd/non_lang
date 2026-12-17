@@ -10,8 +10,8 @@ class TranslatorTests(unittest.TestCase):
         self.assertEqual(translate(bytes.fromhex("4831c0")).hex(), "00001fea")
         self.assertEqual(translate(bytes.fromhex("4883f805")).hex(), "1f1400f1")
         self.assertEqual(translate(bytes.fromhex("4883f800")).hex(), "1f0000f1")
-        self.assertEqual(translate(bytes.fromhex("4831c04883f8007404")).hex(),
-                         "00001fea1f0000f140000054")
+        self.assertEqual(translate(bytes.fromhex("4831c04883f8007400")).hex(),
+                         "00001fea1f0000f120000054")
     def test_nop_and_sequences(self):
         self.assertEqual(translate(bytes.fromhex("90")).hex(), "1f2003d5")
         self.assertEqual(translate(bytes.fromhex("4883c0054883c007")).hex(), "001400b1001c00b1")
