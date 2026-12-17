@@ -1,0 +1,68 @@
+"""AArch64 native backend for IR v0.1; writes full state to stdout.
+
+Output: 8 little-endian u64 registers followed by 256 memory bytes.
+Exit 0 on HALT; 200 on memory/step/fallthrough trap.
+Requires a native AArch64 Linux GNU assembler/linker.
+"""
+from pathlib import Path
+import subprocess
+from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64
+
+def assembly(code: bytes, max_steps: int = 10000) -> str:
+    instructions = decode(code)
+    if not 0 < max_steps < (1 << 32):
+        raise ValueError("max_steps out of range")
+    lines = [".text", ".global _start", "_start:",
+             "adrp x19, state", "add x19, x19, :lo12:state",
+             "mov x20, #0", "mov x21, #0"]
+    # x9-x16: eight virtual registers; no register spills in this backend.
+    lines += [f"mov x{9+i}, #0" for i in range(8)]
+    for pc, ins in enumerate(instructions):
+        d,a,b = (f"x{9+v}" for v in (ins.dst, ins.a, ins.b))
+        lines += [f"L{pc}:", "add x20, x20, #1",
+                  f"movz x17, #{max_steps & 65535}",
+                  f"movk x17, #{max_steps >> 16}, lsl #16",
+                  "cmp x20, x17", "b.hi trap"]
+        if ins.op == CONST:
+            lines += [f"movz {d}, #{ins.imm & 65535}",
+                      f"movk {d}, #{ins.imm >> 16}, lsl #16"]
+        elif ins.op == MOV:
+            lines.append(f"mov {d}, {a}")
+        elif ins.op == ADD:
+            lines.append(f"add {d}, {a}, {b}")
+        elif ins.op == SUB:
+            lines.append(f"sub {d}, {a}, {b}")
+        elif ins.op in (EQ, LT_U):
+            lines += [f"cmp {a}, {b}", f"cset {d}, {'eq' if ins.op == EQ else 'lo'}"]
+        elif ins.op == BR:
+            lines.append(f"b L{ins.imm}")
+        elif ins.op == BR_IF:
+            lines.append(f"cbnz {a}, L{ins.imm}")
+        elif ins.op in (LOAD64, STORE64):
+            lines += [f"cmp {a}, #248", "b.hi trap",
+                      "add x17, x19, #64", f"add x17, x17, {a}"]
+            # Use byte-wise operations to make unaligned little-endian portable.
+            if ins.op == STORE64:
+                for j in range(8):
+                    lines += [f"lsr x21, {b}, #{j*8}" if j else f"mov x21, {b}",
+                              f"strb w21, [x17, #{j}]"]
+            else:
+                lines.append(f"mov {d}, #0")
+                for j in range(8):
+                    lines += [f"ldrb w21, [x17, #{j}]"]
+                    if j: lines.append(f"orr {d}, {d}, x21, lsl #{j*8}")
+                    else: lines.append(f"orr {d}, {d}, x21")
+        elif ins.op == HALT:
+            lines += [f"str x{9+i}, [x19, #{i*8}]" for i in range(8)]
+            lines += ["mov x0, #1", "mov x1, x19", "mov x2, #320",
+                      "mov x8, #64", "svc #0",
+                      "cmp x0, #320", "b.ne trap",
+                      "mov x0, #0", "mov x8, #93", "svc #0"]
+    lines += ["b trap", "trap:", "mov x0, #200", "mov x8, #93", "svc #0",
+              ".bss", ".balign 16", "state:", ".skip 320"]
+    return "\n".join(lines) + "\n"
+
+def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000):
+    source.write_text(assembly(code, max_steps))
+    subprocess.run(["gcc", "-nostdlib", "-static", "-no-pie", "-Wl,-e,_start",
+                    "-o", str(executable), str(source)], check=True)

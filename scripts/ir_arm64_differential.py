@@ -1,0 +1,63 @@
+"""Native ARM64 differential testing: every program compared with IR oracle."""
+import platform
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+from non_lang.ir import (Instruction as I, encode, run, IRTrap,
+                         CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64)
+from non_lang.ir_arm64 import build
+
+def cases():
+    yield "arithmetic", [I(CONST,0,imm=15),I(CONST,1,imm=3),I(SUB,2,0,1),
+                         I(CONST,3,imm=2),I(SUB,4,2,3),I(CONST,5,imm=10),
+                         I(EQ,6,4,5),I(BR_IF,a=6,imm=9),I(CONST,4,imm=99),I(HALT,a=4)]
+    yield "overflow", [I(CONST,0,imm=0),I(CONST,1,imm=1),I(SUB,2,0,1),
+                       I(LT_U,3,2,1),I(HALT,a=3)]
+    yield "memory-unaligned", [I(CONST,0,imm=3),I(CONST,1,imm=0x01020304),
+                              I(STORE64,a=0,b=1),I(LOAD64,dst=2,a=0),I(HALT,a=2)]
+    yield "memory-last-valid", [I(CONST,0,imm=248),I(CONST,1,imm=123),
+                               I(STORE64,a=0,b=1),I(LOAD64,dst=2,a=0),I(HALT,a=2)]
+    yield "memory-trap", [I(CONST,0,imm=250),I(CONST,1,imm=123),
+                         I(STORE64,a=0,b=1),I(HALT,a=1)]
+    yield "loop-budget", [I(BR,imm=0)]
+    yield "fallthrough", [I(CONST,0,imm=1)]
+    yield "loop", [I(CONST,0,imm=0),I(CONST,1,imm=1),I(CONST,2,imm=5),
+                   I(ADD,0,0,1),I(LT_U,3,0,2),I(BR_IF,a=3,imm=3),I(HALT,a=0)]
+    yield "aliasing", [I(CONST,0,imm=1),I(CONST,1,imm=0x01020304),
+                       I(STORE64,a=0,b=1),I(CONST,2,imm=2),
+                       I(LOAD64,dst=3,a=2),I(HALT,a=3)]
+
+def main():
+    if platform.machine().lower() not in ("aarch64","arm64"):
+        raise RuntimeError("native ARM64 required")
+    elapsed_native=0.0
+    elapsed_reference=0.0
+    with tempfile.TemporaryDirectory() as tmp:
+        src=Path(tmp)/"case.S"
+        exe=Path(tmp)/"case.elf"
+        for name,program in cases():
+            code=encode(program)
+            t=time.perf_counter()
+            try:
+                expected=run(code, max_steps=1000)
+            except IRTrap:
+                expected=None
+            elapsed_reference+=time.perf_counter()-t
+            build(code,src,exe,max_steps=1000)
+            t=time.perf_counter()
+            result=subprocess.run([str(exe)],capture_output=True,check=False)
+            elapsed_native+=time.perf_counter()-t
+            if expected is None:
+                assert result.returncode==200 and not result.stdout, (name,result.returncode,result.stdout.hex())
+            else:
+                expected_bytes=(b"".join(r.to_bytes(8,"little") for r in expected.registers)+expected.memory)
+                assert result.returncode==0 and result.stdout==expected_bytes, (
+                    name,result.returncode,result.stdout.hex(),expected_bytes.hex())
+            print("PASS",name)
+    print("spill count: ARM64=0 (eight virtual regs allocated x9-x16)")
+    print(f"timing exploratory, includes process startup: native={elapsed_native:.6f}s interpreter={elapsed_reference:.6f}s")
+    print("NOTE: timings not comparable as steady-state execution benchmarks")
+
+if __name__=="__main__":
+    main()

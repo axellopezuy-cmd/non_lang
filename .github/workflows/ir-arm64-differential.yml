@@ -1,0 +1,16 @@
+name: ir-arm64-differential
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  native-differential:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify ARM64 native hardware
+        run: test "$(uname -m)" = "aarch64"
+      - name: Compile and compare every IR program against reference interpreter
+        run: python -m scripts.ir_arm64_differential
