@@ -37,6 +37,22 @@ class ReducerTests(unittest.TestCase):
             self.assertEqual(bytes.fromhex(record["minimized_hex"]), reduced)
             self.assertEqual(tuple(record["signature"]), baseline)
 
+    def test_unexpected_candidate_exception_is_counted_and_rejected(self):
+        program = encode([I(CONST, 0, imm=8), I(CONST, 1, imm=9), I(HALT)])
+        calls = 0
+        def evaluate(code, budget):
+            nonlocal calls
+            calls += 1
+            if calls > 1:
+                raise RuntimeError("synthetic backend crash")
+            return Observation(0, b"a", b""), Observation(0, b"b", b"")
+        report = {}
+        reduced, baseline, attempts = minimize(program, evaluate, exception_report=report)
+        self.assertEqual(reduced, program)
+        self.assertGreater(report["rejected_by_exception"], 0)
+        self.assertTrue(any("RuntimeError: synthetic backend crash" in cause
+                            for cause in report["exception_causes"]))
+
     def test_requires_divergence(self):
         p = encode([I(HALT)])
         same = Observation(0, b"", b"")
