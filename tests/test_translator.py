@@ -11,17 +11,36 @@ class TranslatorTests(unittest.TestCase):
     def test_add_rax_127(self):
         self.assertEqual(translate(bytes.fromhex("48 83 c0 7f")).hex(), "00fc01b1")
 
+    def test_nop(self):
+        self.assertEqual(translate(bytes.fromhex("90")).hex(), "1f2003d5")
+
+    def test_multiple_adds(self):
+        self.assertEqual(translate(bytes.fromhex("4883c0054883c007")).hex(),
+                         "001400b1001c00b1")
+
+    def test_mixed_stream(self):
+        self.assertEqual(translate(bytes.fromhex("904883c00190")).hex(),
+                         "1f2003d5000400b11f2003d5")
+
     def test_negative_imm_rejected(self):
         with self.assertRaises(UnsupportedInstruction):
             translate(bytes.fromhex("48 83 c0 ff"))
 
     def test_unknown_instruction_rejected(self):
         with self.assertRaises(UnsupportedInstruction):
-            translate(bytes.fromhex("90"))
+            translate(bytes.fromhex("cc"))
 
-    def test_extra_bytes_rejected(self):
+    def test_truncated_instruction_rejected(self):
         with self.assertRaises(UnsupportedInstruction):
-            translate(bytes.fromhex("48 83 c0 05 90"))
+            translate(bytes.fromhex("48 83 c0"))
+
+    def test_unknown_tail_rejected(self):
+        with self.assertRaises(UnsupportedInstruction):
+            translate(bytes.fromhex("48 83 c0 05 cc"))
+
+    def test_empty_rejected(self):
+        with self.assertRaises(UnsupportedInstruction):
+            translate(b"")
 
 if __name__ == "__main__":
     unittest.main()
