@@ -1,11 +1,11 @@
 """Restricted x86-64 -> AArch64 machine-byte translator.
 
-RAX -> X0, RDI -> X1. Supported ADD RAX,imm8 (0..127), NOP,
-MOV RAX,[RDI], MOV [RDI],RAX, JMP rel8, JZ rel8, JNZ rel8.
-All branch targets must be instruction boundaries within the input,
-or exactly the end of the input. JZ/JNZ require ZF established by a
-supported ADD on every executed path; ARM NZCV is the flag carrier.
-PF/AF, general ABI, memory mapping and arbitrary x86 are unsupported.
+RAX -> X0, RDI -> X1. Supports ADD RAX,imm8 (0..127),
+CMP RAX,imm8 (0..127), XOR RAX,RAX, NOP, MOV RAX,[RDI],
+MOV [RDI],RAX, JMP rel8, JZ rel8 and JNZ rel8.
+CMP/XOR preserve ZF for JZ/JNZ. CMP x86 CF is inverted relative to
+ARM SUBS C, so unsigned condition branches are NOT supported.
+PF/AF, arbitrary x86, system ABI and general memory mapping unsupported.
 """
 class UnsupportedInstruction(ValueError):
     """Input is outside the deliberately restricted supported subset."""
@@ -23,13 +23,15 @@ def translate(code: bytes) -> bytes:
             kind, size, operand = "load", 3, None
         elif code[offset:offset+3] == bytes.fromhex("48 89 07"):
             kind, size, operand = "store", 3, None
-        elif code[offset:offset+3] == bytes.fromhex("48 83 c0"):
+        elif code[offset:offset+3] == bytes.fromhex("48 31 c0"):
+            kind, size, operand = "xor_zero", 3, None
+        elif code[offset:offset+3] in (bytes.fromhex("48 83 c0"), bytes.fromhex("48 83 f8")):
             if offset + 4 > len(code):
-                raise UnsupportedInstruction(f"truncated ADD at byte {offset}")
+                raise UnsupportedInstruction(f"truncated arithmetic at byte {offset}")
             operand = int.from_bytes(code[offset+3:offset+4], "little", signed=True)
             if operand < 0:
                 raise UnsupportedInstruction(f"negative immediate at byte {offset}")
-            kind, size = "add", 4
+            kind, size = ("add" if code[offset+2] == 0xC0 else "cmp"), 4
         elif code[offset] in (0xEB, 0x74, 0x75):
             if offset + 2 > len(code):
                 raise UnsupportedInstruction(f"truncated branch at byte {offset}")
@@ -52,12 +54,18 @@ def translate(code: bytes) -> bytes:
             word = 0xF9400020
         elif kind == "store":
             word = 0xF9000020
+        elif kind == "xor_zero":
+            # ANDS X0, X0, XZR -> X0=0, Z=1, N/C/V=0.
+            word = 0xEA1F0000
         elif kind == "add":
             word = 0xB1000000 | (operand << 10)
+        elif kind == "cmp":
+            # SUBS XZR, X0, #imm (alias CMP X0, #imm).
+            word = 0xF100001F | (operand << 10)
         else:
             if operand not in boundaries:
                 raise UnsupportedInstruction(f"branch at byte {source_offset} targets invalid offset {operand}")
-            delta = boundaries[operand] - index  # ARM branch offset relative to branch itself
+            delta = boundaries[operand] - index
             if kind == "jmp":
                 if not -(1 << 25) <= delta < (1 << 25):
                     raise UnsupportedInstruction("branch out of range")
