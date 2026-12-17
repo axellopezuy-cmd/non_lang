@@ -1,9 +1,8 @@
 """Restricted x86-64 -> AArch64 machine-byte translator.
 
-Supported: 48 83 C0 ib (ADD RAX, signed imm8), only imm8 in 0..127.
-RAX is represented by X0. AArch64 ADDS updates N,Z,C,V, which match
-x86-64 ADD's SF,ZF,CF,OF for this operation. x86 PF and AF are NOT
-preserved; translated code must not inspect them.
+Supported: sequences of 48 83 C0 ib (ADD RAX, signed imm8 with ib 0..127)
+and 90 (NOP). RAX maps to X0. ADDS preserves SF/ZF/CF/OF in NZCV.
+PF and AF are NOT preserved. No branches, memory or ABI translation yet.
 """
 
 class UnsupportedInstruction(ValueError):
@@ -11,13 +10,28 @@ class UnsupportedInstruction(ValueError):
 
 
 def translate(code: bytes) -> bytes:
-    """Translate exactly one supported x86-64 instruction to AArch64 bytes."""
-    if len(code) != 4 or code[:3] != bytes.fromhex("48 83 c0"):
-        raise UnsupportedInstruction("only '48 83 C0 ib' (ADD RAX, imm8) is supported")
-    immediate = int.from_bytes(code[3:], "little", signed=True)
-    if immediate < 0:
-        raise UnsupportedInstruction("negative immediate is not supported")
-    # ADDS X0, X0, #imm (64-bit, no shift). ADDS sets ARM NZCV.
-    # For ADD with a nonnegative immediate, N/Z/C/V correspond to x86 SF/ZF/CF/OF.
-    instruction = 0xB1000000 | (immediate << 10)
-    return instruction.to_bytes(4, "little")
+    """Translate a complete stream of supported x86-64 instructions.
+
+    Decode strictly: never silently skip unknown or truncated bytes.
+    Each emitted ARM64 instruction is 4 bytes, little-endian.
+    """
+    if not code:
+        raise UnsupportedInstruction("empty instruction stream")
+    output = bytearray()
+    offset = 0
+    while offset < len(code):
+        if code[offset] == 0x90:
+            output.extend((0xD503201F).to_bytes(4, "little"))  # NOP
+            offset += 1
+        elif code[offset:offset + 3] == bytes.fromhex("48 83 c0"):
+            if offset + 4 > len(code):
+                raise UnsupportedInstruction(f"truncated ADD at byte {offset}")
+            immediate = int.from_bytes(code[offset + 3:offset + 4], "little", signed=True)
+            if immediate < 0:
+                raise UnsupportedInstruction(f"negative immediate at byte {offset}")
+            word = 0xB1000000 | (immediate << 10)  # ADDS X0, X0, #imm
+            output.extend(word.to_bytes(4, "little"))
+            offset += 4
+        else:
+            raise UnsupportedInstruction(f"unsupported instruction at byte {offset}")
+    return bytes(output)
