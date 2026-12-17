@@ -1,6 +1,7 @@
 """Deterministic IR mismatch reducer. Never accept a different divergence."""
 from dataclasses import dataclass
 import json
+import subprocess
 from pathlib import Path
 from non_lang.ir import Instruction, encode, decode, BR, BR_IF, CONST, REGISTERS, MEMORY_SIZE
 
@@ -59,7 +60,7 @@ def minimize(original: bytes, evaluate, max_steps=1000):
             decode(data)  # Validate before running.
             attempts += 1
             return signature(*evaluate(data, max_steps)) == baseline
-        except (ValueError, OverflowError):
+        except (ValueError, OverflowError, AssertionError, subprocess.SubprocessError, OSError):
             return False
     # ddmin: remove progressively smaller contiguous chunks.
     granularity = 2
