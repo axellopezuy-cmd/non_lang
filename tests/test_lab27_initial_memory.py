@@ -1,6 +1,8 @@
 """Lab 27: external initial-memory contract (red before implementation)."""
 import unittest
 
+from scripts.ir_differential_protocol import expected_native_exit
+
 from non_lang.ir import Instruction as I, encode, run, HALT, CONST, LOAD64, DiagnosticOutcome, Result
 
 
@@ -33,6 +35,12 @@ class Lab27InitialMemoryTests(unittest.TestCase):
                     continue  # None means backward-compatible zero memory.
                 with self.assertRaises(TypeError):
                     run(self.halt, initial_memory=value)
+
+    def test_invalid_input_maps_to_native_exit_202(self):
+        for size in (0, 63, 65, 66):
+            with self.subTest(size=size):
+                outcome = run(self.halt, initial_memory=bytes(size), diagnostic=True)
+                self.assertEqual(expected_native_exit(outcome), 202)
 
     def test_default_behavior_remains_unchanged(self):
         result = run(self.halt)

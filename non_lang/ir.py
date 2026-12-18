@@ -87,6 +87,14 @@ def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnos
         raise ValueError("max_steps must be positive")
     regs = [0] * REGISTERS
     memory = bytearray(MEMORY_SIZE)
+    if initial_memory is not None:
+        if not isinstance(initial_memory, bytes):
+            raise TypeError("initial_memory must be bytes or None")
+        if len(initial_memory) != 64:
+            if diagnostic:
+                return DiagnosticOutcome("invalid_input", tuple(regs), bytes(memory), 0)
+            raise IRTrap("invalid_input: initial_memory must contain exactly 64 bytes")
+        memory[:64] = initial_memory
     pc = 0
     steps = 0
     return_stack = []
