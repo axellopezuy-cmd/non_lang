@@ -117,7 +117,9 @@ def main():
             if name == "call-budget-before-33":
                 assert isinstance(expected, DiagnosticOutcome) and expected.kind == "budget_exhausted" and expected.steps == 32
             elapsed_reference+=time.perf_counter()-t
-            if name == 'lab23-arm64-recursion':\n                assert expected.exit_code == 6 and expected.steps == 40 and expected.dsp == 0\n            build(code,src,exe,max_steps=budget)
+            if name == 'lab23-arm64-recursion':
+                assert expected.exit_code == 6 and expected.steps == 40 and expected.dsp == 0
+            build(code,src,exe,max_steps=budget)
             t=time.perf_counter()
             result=subprocess.run([str(exe)],capture_output=True,check=False)
             elapsed_native+=time.perf_counter()-t
@@ -128,7 +130,9 @@ def main():
                 assert result.returncode==expected_code and not result.stdout and result.stderr==expected_bytes, (
                     name,expected.kind,result.returncode,result.stdout.hex(),result.stderr.hex(),expected_bytes.hex())
             else:
-                expected_bytes=(b"".join(r.to_bytes(8,"little") for r in expected.registers)+expected.memory)\n                if name.startswith("lab23-"):\n                    expected_bytes = expected.data_stack + expected.dsp.to_bytes(8, "little") + expected_bytes
+                expected_bytes=(b"".join(r.to_bytes(8,"little") for r in expected.registers)+expected.memory)
+                if name.startswith("lab23-"):
+                    expected_bytes = expected.data_stack + expected.dsp.to_bytes(8, "little") + expected_bytes
                 assert result.returncode==0 and result.stdout==expected_bytes and not result.stderr, (
                     name,result.returncode,result.stdout.hex(),expected_bytes.hex(),result.stderr.hex())
             print("PASS", name, "steps=", expected.steps, "kind=", getattr(expected, "kind", "halt"), flush=True)
