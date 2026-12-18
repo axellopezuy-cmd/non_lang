@@ -142,6 +142,7 @@ def checks(args):
     for addr in (248,249):
         for op in (LOAD64,STORE64):
             code=encode([I(CONST,0,imm=addr),I(CONST,1,imm=123),
+                         I(CONST,3,imm=0),I(STORE64,a=3,b=1),
                          I(op,dst=2,a=0,b=1),I(HALT,a=1)])
             ref=run(code,max_steps=B,diagnostic=True)
             assert (ref.kind=="error") if addr==249 else not hasattr(ref,"kind")
@@ -152,19 +153,29 @@ def checks(args):
                         native = native_outcome(code,backend,mode)
                         expected = expected_native_bytes(ref)
                         assert len(expected) == 336 and expected[:8] == b"NLIRDG01"
-                        # Independent negative controls for each diagnostic field.
+                        # Inject faults into nonzero bytes of real diagnostic state.
                         # NLIRDG01 (8 bytes), registers (64), memory (256), steps (8).
-                        for field, offset in (("registers", 8), ("memory", 72),
-                                              ("steps", 328)):
+                        fields = (("registers", 8, 72), ("memory", 72, 328),
+                                  ("steps", 328, 336))
+                        for field, first, end in fields:
+                            offset = next((i for i in range(first, end)
+                                           if expected[i] != 0), None)
+                            assert offset is not None, (
+                                "negative test needs a nonzero original byte", field)
+                            original = expected[offset]
+                            corrupted_value = original ^ 1
+                            assert original != 0 and corrupted_value != original
                             corrupted = bytearray(expected)
-                            corrupted[offset] ^= 1
+                            corrupted[offset] = corrupted_value
                             try:
                                 verify_diagnostic(native.stderr, bytes(corrupted), backend.__name__)
                             except AssertionError as error:
                                 assert "diagnostic byte mismatch" in str(error), str(error)
                                 print(json.dumps(dict(event="negative_diagnostic",
                                     backend=backend.__name__, address=249, opcode=op,
-                                    field=field, result="rejected",
+                                    field=field, byte_offset=offset,
+                                    original=original, corrupted=corrupted_value,
+                                    result="rejected",
                                     message="diagnostic byte mismatch")),flush=True)
                             else:
                                 raise AssertionError(
