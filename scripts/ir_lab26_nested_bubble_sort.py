@@ -89,7 +89,7 @@ def initialization_steps(values):
     # Two control-register constants, one end-address constant, and 8 stores.
     # A high value takes 37 instructions; MASK uses a 3-instruction special case.
     def value_cost(value):
-        return 3 if value == MASK or value < (1 << 32) else 37
+        return 4 if value == MASK else (3 if value < (1 << 32) else 37)
     return 3 + sum(value_cost(value) for value in values)
 
 def predicted_steps(values):
