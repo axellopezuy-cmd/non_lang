@@ -53,7 +53,41 @@ def nested_explicit_saves_program():
         I(RET),                      # 15
     ])
 
+
+def recursive_fixed_slot_overwrite_program():
+    """Intentionally incorrect recursion: every frame reuses address zero."""
+    return encode([
+        I(CONST,dst=0,imm=3),      # 0: compute 3+2+1 (mathematical answer 6)
+        I(CALL,imm=4),             # 1
+        I(HALT,a=0),               # 2
+        I(HALT),                   # 3: unused
+        I(CONST,dst=1,imm=0),     # 4: fixed slot shared by all frames
+        I(STORE64,a=1,b=0),       # 5: overwrites caller's saved value
+        I(CONST,dst=2,imm=0),     # 6
+        I(EQ,dst=3,a=0,b=2),      # 7
+        I(BR_IF,a=3,imm=14),      # 8: base case
+        I(CONST,dst=2,imm=1),     # 9
+        I(SUB,dst=0,a=0,b=2),     # 10: n-1
+        I(CALL,imm=4),            # 11
+        I(LOAD64,dst=2,a=1),      # 12: gets overwritten zero
+        I(ADD,dst=0,a=0,b=2),     # 13
+        I(RET),                   # 14
+    ])
+
 class Lab22AbiReferenceTests(unittest.TestCase):
+    def test_recursion_fixed_slot_negative(self):
+        outcome = run(recursive_fixed_slot_overwrite_program())
+        # Correct mathematical sum is 6, but shared fixed-slot storage
+        # cannot preserve the live value for each recursive activation.
+        self.assertEqual(sum(range(1, 4)), 6)
+        self.assertEqual(outcome.registers[0], 0)
+        self.assertNotEqual(outcome.registers[0], 6)
+        self.assertEqual(outcome.memory, bytes(256))
+        self.assertEqual(outcome.exit_code, 0)
+        print("LAB22_REF recursion-fixed-slot kind=halt steps=%d exit=%d regs=%s memory_nonzero=%d mathematical=6" %
+              (outcome.steps, outcome.exit_code, outcome.registers,
+               sum(x != 0 for x in outcome.memory)))
+
     def test_nested_explicit_saves_disjoint_slots(self):
         outcome = run(nested_explicit_saves_program())
         self.assertEqual(outcome.registers[0], 7 + 4)
