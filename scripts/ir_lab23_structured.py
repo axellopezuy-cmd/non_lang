@@ -16,11 +16,11 @@ def structured(seed=20261217, count=200):
         nested_call = rng.randrange(2) == 0
         invalid = index % 40
         if invalid == 0:  # intentionally invalid: POP empty
-            p = [I(POP, dst=0)]
+            p = [I(CONST, dst=1, imm=v), I(POP, dst=0)]
         elif invalid == 1:  # intentionally invalid: 33rd PUSH
             p = [I(CONST, dst=0, imm=v)] + [I(PUSH, a=0)] * 33
         elif invalid == 2:  # intentionally invalid: 33rd CALL
-            p = [I(CALL, imm=0)]
+            p = [I(CONST, dst=1, imm=v), I(CALL, imm=1)]
         elif invalid == 3:  # intentionally invalid: RET empty
             p = [I(RET)]
         else:
