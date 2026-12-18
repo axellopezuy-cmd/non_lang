@@ -80,7 +80,8 @@ class Lab22AbiReferenceTests(unittest.TestCase):
         # Correct mathematical sum is 6, but shared fixed-slot storage
         # cannot preserve the live value for each recursive activation.
         self.assertEqual(sum(range(1, 4)), 6)
-        self.assertEqual(outcome.registers[0], 0)
+        self.assertEqual(outcome.registers, (0, 0, 0, 1, 0, 0, 0, 0))
+        self.assertEqual(outcome.steps, 42)
         self.assertNotEqual(outcome.registers[0], 6)
         self.assertEqual(outcome.memory, bytes(256))
         self.assertEqual(outcome.exit_code, 0)
