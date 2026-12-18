@@ -1,0 +1,26 @@
+name: Lab 26 trap diagnostics and Labs 21-23 regressions
+on:
+  push:
+    branches: [lab26-trap-diagnostic-regression]
+  workflow_dispatch:
+jobs:
+  x86-diagnostics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: git rev-parse HEAD
+      - run: python -m scripts.ir_lab26_nested_bubble_sort --x86 native --arm64 skip
+  arm64-diagnostics:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: git rev-parse HEAD
+      - run: python -m scripts.ir_lab26_nested_bubble_sort --x86 skip --arm64 native
