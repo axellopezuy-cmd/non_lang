@@ -1,3 +1,5 @@
+from scripts.ir_lab23_structured import structured
+from scripts.ir_lab23_structured_gate import evaluate
 from scripts.ir_lab23_cross_stack import cross_stack_cases
 from scripts.ir_differential_protocol import expected_native_bytes, expected_native_exit
 """Native x86-64 differential suite, including deterministic generated programs."""
@@ -67,7 +69,7 @@ def main():
                 I(POP,dst=2),I(ADD,dst=0,a=0,b=2),I(RET),
                 I(CONST,dst=0,imm=0),I(POP,dst=2),I(RET)]),
         ]
-        suites = shared_cases + lab23_cases + list(cross_stack_cases()) + [item for seed in SEEDS for item in generated(seed)]
+        suites = shared_cases + lab23_cases + list(cross_stack_cases()) + [item for seed in SEEDS for item in generated(seed)] + evaluate(structured())
         for name, program in suites:
             code = encode(program)
             backward_edges = []
