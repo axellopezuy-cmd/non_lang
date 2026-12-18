@@ -15,9 +15,10 @@ REGISTERS = 8
 MEMORY_SIZE = 256
 INSTRUCTION_SIZE = 8
 RETURN_STACK_LIMIT = 32
+DATA_STACK_SIZE = 256
 # Explicit comparison result, never implicit condition flags.
-CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET = range(1, 14)
-OPS = {CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET}
+CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, PUSH, POP = range(1, 16)
+OPS = {CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, PUSH, POP}
 
 class IRValidationError(ValueError):
     pass
@@ -67,6 +68,8 @@ class Result:
     registers: tuple
     memory: bytes
     steps: int
+    dsp: int = 0
+    data_stack: bytes = bytes(DATA_STACK_SIZE)
 
 @dataclass(frozen=True)
 class DiagnosticOutcome:
@@ -75,6 +78,8 @@ class DiagnosticOutcome:
     registers: tuple
     memory: bytes
     steps: int
+    dsp: int = 0
+    data_stack: bytes = bytes(DATA_STACK_SIZE)
 
 def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnostic=False) -> Result:
     instructions = decode(program)
@@ -85,9 +90,11 @@ def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnos
     pc = 0
     steps = 0
     return_stack = []
+    data_stack = bytearray(DATA_STACK_SIZE)
+    dsp = 0
     def terminate(kind, message):
         if diagnostic:
-            return DiagnosticOutcome(kind, tuple(regs), bytes(memory), steps)
+            return DiagnosticOutcome(kind, tuple(regs), bytes(memory), steps, dsp, bytes(data_stack))
         raise IRTrap(message)
 
     while True:
@@ -125,8 +132,18 @@ def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnos
             if not return_stack:
                 return terminate("error", "return without call")
             next_pc = return_stack.pop()
+        elif i.op == PUSH:
+            if dsp >= DATA_STACK_SIZE:
+                return terminate("error", "data stack overflow")
+            data_stack[dsp:dsp+8] = regs[i.a].to_bytes(8, "little")
+            dsp += 8
+        elif i.op == POP:
+            if dsp == 0:
+                return terminate("error", "data stack underflow")
+            dsp -= 8
+            regs[i.dst] = int.from_bytes(data_stack[dsp:dsp+8], "little")
         elif i.op == HALT:
-            return Result(regs[i.a] & 255, tuple(regs), bytes(memory), steps)
+            return Result(regs[i.a] & 255, tuple(regs), bytes(memory), steps, dsp, bytes(data_stack))
         elif i.op in (LOAD64, STORE64):
             addr = regs[i.a]
             if addr > MEMORY_SIZE - 8:
