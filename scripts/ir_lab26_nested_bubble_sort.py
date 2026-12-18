@@ -86,13 +86,13 @@ def make_program(values):
 
 def static_bound():
     # Per-value initialization worst case: address CONST + high CONST +
-    # 32 doubling ADDs + low CONST + ADD + STORE = 36 instructions.
-    init = 2 + 8*36 + 1
+    # 32 doubling ADDs + low CONST + ADD + STORE = 37 instructions.
+    init = 2 + 8*37 + 1
     # Outer setup CONST r0=0: 1 per pass.
     # Each inner iteration: LT_U, BR_IF, LOAD64, MOV, 8 ADD, LOAD64,
-    # LT_U, BR_IF, 2 STORE64 + ADD (worst swap), MOV, BR = 19.
+    # LT_U, BR_IF, 2 STORE64 + ADD (worst swap), MOV, BR = 20.
     # (The non-swap route instead uses a forward BR and omits 3 swap ops.)
-    inner_max = 19
+    inner_max = 20
     # End-of-inner LT_U + untaken BR_IF + BR = 3.
     # Outer update 8 SUB + LT_U + BR_IF = 10.
     return init + 7*(1+3+10) + 28*inner_max
