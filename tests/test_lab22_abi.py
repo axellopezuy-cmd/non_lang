@@ -6,7 +6,7 @@ meaning rather than trusting three engines to agree on a wrong answer.
 """
 import unittest
 
-from non_lang.ir import Instruction as I, encode, run, CONST, ADD, CALL, RET, HALT
+from non_lang.ir import Instruction as I, encode, run, CONST, ADD, CALL, RET, HALT, LOAD64, STORE64
 
 
 def positional_arguments_program():
@@ -31,7 +31,43 @@ def positional_arguments_program():
     ])
 
 
+
+def nested_explicit_saves_program():
+    """Two callers preserve distinct live values at offsets 0 and 8."""
+    return encode([
+        I(CONST, dst=0, imm=9),       # 0: main's live value
+        I(CONST, dst=4, imm=0),       # 1: slot 0
+        I(STORE64, a=4, b=0),        # 2: save 9
+        I(CALL, imm=6),              # 3: outer
+        I(LOAD64, dst=1, a=4),       # 4: recover main's 9
+        I(HALT, a=0),                # 5: outer returned 11
+        I(CONST, dst=0, imm=4),      # 6: outer's live value
+        I(CONST, dst=5, imm=8),      # 7: slot 8
+        I(STORE64, a=5, b=0),        # 8: save 4
+        I(CONST, dst=0, imm=2),      # 9: inner argument
+        I(CALL, imm=14),             # 10: inner
+        I(LOAD64, dst=2, a=5),       # 11: recover outer's 4
+        I(ADD, dst=0, a=0, b=2),     # 12: inner's 7 + 4 = 11
+        I(RET),                      # 13
+        I(CONST, dst=0, imm=7),      # 14: inner's return
+        I(RET),                      # 15
+    ])
+
 class Lab22AbiReferenceTests(unittest.TestCase):
+    def test_nested_explicit_saves_disjoint_slots(self):
+        outcome = run(nested_explicit_saves_program())
+        self.assertEqual(outcome.registers[0], 7 + 4)
+        self.assertEqual(outcome.registers[1], 9)
+        self.assertEqual(outcome.memory[:16],
+                         (9).to_bytes(8, "little") + (4).to_bytes(8, "little"))
+        self.assertEqual(outcome.memory[16:], bytes(240))
+        self.assertEqual(outcome.exit_code, 11)
+        self.assertEqual(outcome.steps, 16)
+        print("LAB22_REF nested kind=halt steps=%d exit=%d regs=%s slots=%s" %
+              (outcome.steps, outcome.exit_code, outcome.registers,
+               (int.from_bytes(outcome.memory[:8], "little"),
+                int.from_bytes(outcome.memory[8:16], "little"))))
+
     def test_positional_arguments_one_return(self):
         outcome = run(positional_arguments_program())
         self.assertEqual(outcome.registers[0], 3 + 2 * 5 + 4 * 7 + 8 * 11)
