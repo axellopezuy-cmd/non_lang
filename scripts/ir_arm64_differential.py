@@ -1,3 +1,4 @@
+from scripts.ir_differential_protocol import expected_native_bytes, expected_native_exit
 """Native ARM64 differential testing: every program compared with IR oracle."""
 import platform
 import subprocess
@@ -123,18 +124,14 @@ def main():
             t=time.perf_counter()
             result=subprocess.run([str(exe)],capture_output=True,check=False)
             elapsed_native+=time.perf_counter()-t
-            if isinstance(expected, DiagnosticOutcome):
-                expected_bytes=(b"NLIRDG01"+b"".join(r.to_bytes(8,"little") for r in expected.registers)
-                                +expected.memory+expected.steps.to_bytes(8,"little"))
-                expected_code=201 if expected.kind=="budget_exhausted" else 200
-                assert result.returncode==expected_code and not result.stdout and result.stderr==expected_bytes, (
-                    name,expected.kind,result.returncode,result.stdout.hex(),result.stderr.hex(),expected_bytes.hex())
-            else:
-                expected_bytes=(b"".join(r.to_bytes(8,"little") for r in expected.registers)+expected.memory)
-                if name.startswith("lab23-"):
-                    expected_bytes = expected.data_stack + expected.dsp.to_bytes(8, "little") + expected_bytes
-                assert result.returncode==0 and result.stdout==expected_bytes and not result.stderr, (
-                    name,result.returncode,result.stdout.hex(),expected_bytes.hex(),result.stderr.hex())
+            extended = name.startswith("lab23-")
+            expected_bytes = expected_native_bytes(expected, data_stack=extended)
+            expected_code = expected_native_exit(expected)
+            actual = result.stderr if isinstance(expected, DiagnosticOutcome) else result.stdout
+            other = result.stdout if isinstance(expected, DiagnosticOutcome) else result.stderr
+            assert result.returncode == expected_code and not other and actual == expected_bytes, (
+                name, getattr(expected, "kind", "halt"), expected.steps,
+                result.returncode, actual.hex(), expected_bytes.hex())
             print("PASS", name, "steps=", expected.steps, "kind=", getattr(expected, "kind", "halt"), flush=True)
     print("spill count: ARM64=0 (eight virtual regs allocated x9-x16)")
     print(f"timing exploratory, includes process startup: native={elapsed_native:.6f}s interpreter={elapsed_reference:.6f}s")
