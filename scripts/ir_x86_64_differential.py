@@ -1,5 +1,5 @@
 from scripts.ir_lab23_structured import structured
-from scripts.ir_lab23_structured_gate import evaluate
+from scripts.ir_lab23_structured_gate import evaluate, negative_control
 from scripts.ir_lab23_cross_stack import cross_stack_cases
 from scripts.ir_differential_protocol import expected_native_bytes, expected_native_exit
 """Native x86-64 differential suite, including deterministic generated programs."""
@@ -45,6 +45,7 @@ def generated(seed, count=GENERATED_PER_SEED):
         yield f"seed-{seed}-case-{index}", program
 
 def main():
+    negative_control()
     if platform.machine().lower() not in ("x86_64", "amd64"):
         raise RuntimeError("native x86-64 required")
     total = 0
