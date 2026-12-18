@@ -48,6 +48,7 @@ def main():
     total = 0
     generated_backward = 0
     generated_budget = 0
+    generated_push = generated_pop = generated_stack_trap = 0
     with tempfile.TemporaryDirectory() as tmp:
         source, exe = Path(tmp)/"case.S", Path(tmp)/"case.elf"
         shared_cases = list(cases())
@@ -71,12 +72,17 @@ def main():
             code = encode(program)
             backward_edges = []
             budget = (64 if name == 'lab23-cross-budget-first' else RETURN_STACK_LIMIT if name == 'call-budget-before-33' else 1000)
+            stack_events = []
             expected = run(code, max_steps=budget, diagnostic=True,
-                           on_backward_branch=lambda pc, target: backward_edges.append((pc, target)))
+                           on_backward_branch=lambda pc, target: backward_edges.append((pc, target)),
+                           on_stack_op=lambda op, success: stack_events.append((op, success)))
             budget_exhausted = isinstance(expected, DiagnosticOutcome) and expected.kind == "budget_exhausted"
             if name.startswith("seed-"):
                 generated_backward += bool(backward_edges)
                 generated_budget += budget_exhausted
+                generated_push += ("push", True) in stack_events
+                generated_pop += ("pop", True) in stack_events
+                generated_stack_trap += any(not success for _, success in stack_events)
             if name == 'call-overflow-33':
                 assert isinstance(expected, DiagnosticOutcome) and expected.kind == 'error' and expected.steps == 33
             if name == 'call-budget-before-33':
@@ -117,6 +123,7 @@ def main():
             total += 1
             print('PASS', name, 'steps=', expected.steps, 'kind=', getattr(expected, 'kind', 'halt'), flush=True)
     print(f"PASS total={total}, fixed={len(shared_cases)}, generated={len(SEEDS)*GENERATED_PER_SEED}")
+    print(f"coverage stack generated: push_success={generated_push}/200, pop_success={generated_pop}/200, stack_trap={generated_stack_trap}/200")
     print(f"coverage generated: executed_backward_branch={generated_backward}/{len(SEEDS)*GENERATED_PER_SEED}, budget_exhausted={generated_budget}/{len(SEEDS)*GENERATED_PER_SEED}")
     print(f"seed list: {SEEDS}; x86-64 virtual register spills={SPILL_COUNT}")
     print("NOTE: timing benchmarks pending; CALL/RET cases restored.")
