@@ -1,0 +1,26 @@
+name: Lab 26 nested-loop bubble sort native differential
+on:
+  push:
+    branches: [lab26-nested-loop-implementation]
+  workflow_dispatch:
+jobs:
+  x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: git rev-parse HEAD
+      - run: python -m scripts.ir_lab26_nested_bubble_sort --x86 native --arm64 skip
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: git rev-parse HEAD
+      - run: python -m scripts.ir_lab26_nested_bubble_sort --x86 skip --arm64 native
