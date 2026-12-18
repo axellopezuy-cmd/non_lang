@@ -12,3 +12,14 @@ jobs:
           python-version: '3.12'
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+
+      - name: Lab24 frozen seeds - interpreter coverage and negative controls
+        run: |
+          python - <<'PY'
+          from scripts.ir_lab23_structured import structured
+          from scripts.ir_lab23_structured_gate import evaluate, negative_control
+          for seed in (20261217, 20261218):
+              print(f'LAB24 SEED {seed}', flush=True)
+              evaluate(structured(seed=seed))
+              negative_control(seed=seed)
+          PY
