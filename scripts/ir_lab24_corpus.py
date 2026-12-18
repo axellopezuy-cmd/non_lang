@@ -5,7 +5,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from non_lang.ir import encode
+from non_lang.ir import encode, run, IRTrap, BR, BR_IF, CALL
 from scripts.ir_lab23_structured import structured
 from scripts.ir_lab23_structured_gate import evaluate, negative_control
 
@@ -30,7 +30,21 @@ def export(seed, directory):
         # Opcode constants can be integers: use the actual opcode constants below.
         from non_lang.ir import BR, BR_IF, CALL
         skeleton = [[i.op, i.imm if i.op in (BR, BR_IF, CALL) else None] for i in program]
-        records.append({"index": index, "bytecode_hex": bytecode.hex(),
+        actual_reason = None
+        if reason is not None:
+            expected = {
+                "pop_empty": "data stack underflow",
+                "push33": "data stack overflow",
+                "call33": "return stack overflow",
+                "ret_empty": "return without call",
+            }[reason]
+            try:
+                run(bytecode, max_steps=1000)
+            except IRTrap as exc:
+                actual_reason = str(exc)
+            assert actual_reason == expected, (
+                f"{name}: expected {expected!r}, got {actual_reason!r}")
+        records.append({"index": index, "actual_error": actual_reason, "bytecode_hex": bytecode.hex(),
                         "sha256": hashlib.sha256(bytecode).hexdigest(),
                         "structure": skeleton, "invalid_reason": reason})
     assert len(records) == 200
