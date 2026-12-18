@@ -57,6 +57,19 @@ def cases():
         I(CONST,dst=0,imm=7), I(RET),
     ]
 
+    # Lab 22 negative: fixed-slot recursion overwrites caller state.
+    # Oracle: halt, v0=0, v3=1, 42 steps, all memory zero.
+    yield "lab22-recursion-fixed-slot", [
+        I(CONST,dst=0,imm=3), I(CALL,imm=4),
+        I(HALT,a=0), I(HALT),
+        I(CONST,dst=1,imm=0), I(STORE64,a=1,b=0),
+        I(CONST,dst=2,imm=0), I(EQ,dst=3,a=0,b=2),
+        I(BR_IF,a=3,imm=14), I(CONST,dst=2,imm=1),
+        I(SUB,dst=0,a=0,b=2), I(CALL,imm=4),
+        I(LOAD64,dst=2,a=1), I(ADD,dst=0,a=0,b=2),
+        I(RET),
+    ]
+
     # CALL/RET edge cases share the same state and diagnostic protocol.
     yield "call-single", [I(CALL,imm=3),I(HALT,a=0),I(HALT),
                           I(CONST,0,imm=7),I(RET)]
