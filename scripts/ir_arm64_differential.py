@@ -5,7 +5,7 @@ import tempfile
 import time
 from pathlib import Path
 from non_lang.ir import (Instruction as I, encode, run, DiagnosticOutcome,
-                         CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, RETURN_STACK_LIMIT)
+                         CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, PUSH, POP, RETURN_STACK_LIMIT)
 from non_lang.ir_arm64 import build
 
 def cases():
@@ -70,6 +70,7 @@ def cases():
         I(RET),
     ]
 
+    # ARM64-only Lab 23 fixtures are added in main(), not shared with x86-64.
     # CALL/RET edge cases share the same state and diagnostic protocol.
     yield "call-single", [I(CALL,imm=3),I(HALT,a=0),I(HALT),
                           I(CONST,0,imm=7),I(RET)]
@@ -91,7 +92,22 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         src=Path(tmp)/"case.S"
         exe=Path(tmp)/"case.elf"
-        for name,program in cases():
+        lab23_cases = [
+            ("lab23-arm64-lifo", [I(CONST,dst=0,imm=17),I(PUSH,a=0),
+                                  I(CONST,dst=0,imm=29),I(PUSH,a=0),
+                                  I(POP,dst=1),I(POP,dst=2),I(HALT,a=1)]),
+            ("lab23-arm64-push33", [I(CONST,dst=0,imm=123)] +
+                                  [I(PUSH,a=0) for _ in range(33)]),
+            ("lab23-arm64-pop-empty", [I(POP,dst=0)]),
+            ("lab23-arm64-recursion", [
+                I(CONST,dst=0,imm=3),I(CALL,imm=4),I(HALT,a=0),I(HALT),
+                I(PUSH,a=0),I(CONST,dst=2,imm=0),I(EQ,dst=3,a=0,b=2),
+                I(BR_IF,a=3,imm=14),I(CONST,dst=2,imm=1),
+                I(SUB,dst=0,a=0,b=2),I(CALL,imm=4),
+                I(POP,dst=2),I(ADD,dst=0,a=0,b=2),I(RET),
+                I(CONST,dst=0,imm=0),I(POP,dst=2),I(RET)]),
+        ]
+        for name,program in list(cases()) + lab23_cases:
             code=encode(program)
             t=time.perf_counter()
             budget = RETURN_STACK_LIMIT if name=="call-budget-before-33" else 1000
@@ -101,7 +117,7 @@ def main():
             if name == "call-budget-before-33":
                 assert isinstance(expected, DiagnosticOutcome) and expected.kind == "budget_exhausted" and expected.steps == 32
             elapsed_reference+=time.perf_counter()-t
-            build(code,src,exe,max_steps=budget)
+            if name == 'lab23-arm64-recursion':\n                assert expected.exit_code == 6 and expected.steps == 40 and expected.dsp == 0\n            build(code,src,exe,max_steps=budget)
             t=time.perf_counter()
             result=subprocess.run([str(exe)],capture_output=True,check=False)
             elapsed_native+=time.perf_counter()-t
@@ -112,7 +128,7 @@ def main():
                 assert result.returncode==expected_code and not result.stdout and result.stderr==expected_bytes, (
                     name,expected.kind,result.returncode,result.stdout.hex(),result.stderr.hex(),expected_bytes.hex())
             else:
-                expected_bytes=(b"".join(r.to_bytes(8,"little") for r in expected.registers)+expected.memory)
+                expected_bytes=(b"".join(r.to_bytes(8,"little") for r in expected.registers)+expected.memory)\n                if name.startswith("lab23-"):\n                    expected_bytes = expected.data_stack + expected.dsp.to_bytes(8, "little") + expected_bytes
                 assert result.returncode==0 and result.stdout==expected_bytes and not result.stderr, (
                     name,result.returncode,result.stdout.hex(),expected_bytes.hex(),result.stderr.hex())
             print("PASS", name, "steps=", expected.steps, "kind=", getattr(expected, "kind", "halt"), flush=True)
