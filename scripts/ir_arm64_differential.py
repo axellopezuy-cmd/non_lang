@@ -1,3 +1,5 @@
+from scripts.ir_lab23_structured import structured
+from scripts.ir_lab23_structured_gate import evaluate
 from scripts.ir_lab23_cross_stack import cross_stack_cases
 from scripts.ir_differential_protocol import expected_native_bytes, expected_native_exit
 """Native ARM64 differential testing: every program compared with IR oracle."""
@@ -111,7 +113,7 @@ def main():
         ]
         from scripts.ir_x86_64_differential import generated, SEEDS
         generated_cases = [item for seed in SEEDS for item in generated(seed)]
-        for name,program in list(cases()) + lab23_cases + list(cross_stack_cases()) + generated_cases:
+        for name,program in list(cases()) + lab23_cases + list(cross_stack_cases()) + generated_cases + evaluate(structured()):
             code=encode(program)
             t=time.perf_counter()
             budget = (64 if name == "lab23-cross-budget-first" else RETURN_STACK_LIMIT if name=="call-budget-before-33" else 1000)
