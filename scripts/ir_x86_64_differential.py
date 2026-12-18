@@ -4,7 +4,7 @@ import random
 import subprocess
 import tempfile
 from pathlib import Path
-from non_lang.ir import (Instruction as I, encode, run, DiagnosticOutcome, CALL, RET, RETURN_STACK_LIMIT, CONST, MOV, ADD, SUB,
+from non_lang.ir import (Instruction as I, encode, run, DiagnosticOutcome, CALL, RET, PUSH, POP, RETURN_STACK_LIMIT, CONST, MOV, ADD, SUB,
                          EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64)
 from non_lang.ir_x86_64 import build, SPILL_COUNT
 from scripts.ir_arm64_differential import cases
@@ -51,7 +51,22 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         source, exe = Path(tmp)/"case.S", Path(tmp)/"case.elf"
         shared_cases = list(cases())
-        suites = shared_cases + [item for seed in SEEDS for item in generated(seed)]
+        lab23_cases = [
+            ("lab23-x86-lifo", [I(CONST,dst=0,imm=17),I(PUSH,a=0),
+                               I(CONST,dst=0,imm=29),I(PUSH,a=0),
+                               I(POP,dst=1),I(POP,dst=2),I(HALT,a=1)]),
+            ("lab23-x86-push33", [I(CONST,dst=0,imm=123)] +
+                                [I(PUSH,a=0) for _ in range(33)]),
+            ("lab23-x86-pop-empty", [I(POP,dst=0)]),
+            ("lab23-x86-recursion", [
+                I(CONST,dst=0,imm=3),I(CALL,imm=4),I(HALT,a=0),I(HALT),
+                I(PUSH,a=0),I(CONST,dst=2,imm=0),I(EQ,dst=3,a=0,b=2),
+                I(BR_IF,a=3,imm=14),I(CONST,dst=2,imm=1),
+                I(SUB,dst=0,a=0,b=2),I(CALL,imm=4),
+                I(POP,dst=2),I(ADD,dst=0,a=0,b=2),I(RET),
+                I(CONST,dst=0,imm=0),I(POP,dst=2),I(RET)]),
+        ]
+        suites = shared_cases + lab23_cases + [item for seed in SEEDS for item in generated(seed)]
         for name, program in suites:
             code = encode(program)
             backward_edges = []
@@ -66,6 +81,11 @@ def main():
                 assert isinstance(expected, DiagnosticOutcome) and expected.kind == 'error' and expected.steps == 33
             if name == 'call-budget-before-33':
                 assert isinstance(expected, DiagnosticOutcome) and expected.kind == 'budget_exhausted' and expected.steps == 32
+            if name == 'lab23-x86-recursion':
+                assert expected.exit_code == 6 and expected.steps == 40 and expected.dsp == 0
+            if name == 'lab23-x86-push33':
+                assert expected.steps == 34 and expected.dsp == 256
+                print('REF x86 push33 stack=', expected.data_stack.hex(), 'dsp=', expected.dsp, flush=True)
             build(code, source, exe, max_steps=budget)
             result = subprocess.run([str(exe)], capture_output=True, check=False, timeout=10)
             if isinstance(expected, DiagnosticOutcome):
