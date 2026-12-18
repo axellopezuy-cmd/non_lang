@@ -128,6 +128,16 @@ def main():
                 target_dsp = 256 if name in ("lab23-cross-push-first", "lab23-cross-call-both-full") else 248
                 assert expected.kind == target_kind and expected.steps == target_steps and expected.dsp == target_dsp, (
                     name, expected)
+                if name == "lab23-cross-call-both-full":
+                    assert expected.data_stack == (123).to_bytes(8, "little") * 32
+                    assert expected.dsp == 256
+                    before_call = run(encode(program[:-1] + [I(HALT)]), diagnostic=True)
+                    assert expected.data_stack == before_call.data_stack
+                    assert expected.dsp == before_call.dsp
+                    assert expected.registers == before_call.registers
+                    assert expected.memory == before_call.memory
+                    print("REF both-full stack=", expected.data_stack.hex(),
+                          "dsp=", expected.dsp, flush=True)
                 print("REF", name, "steps=", expected.steps, "kind=", expected.kind,
                       "dsp=", expected.dsp, flush=True)
             build(code,src,exe,max_steps=budget)
