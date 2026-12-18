@@ -1,0 +1,55 @@
+name: lab24-corpus-reproducibility
+on:
+  push:
+    branches: [lab24-generator-diversity]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  regenerate:
+    strategy:
+      fail-fast: false
+      matrix:
+        replica: [a, b]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Record effective checkout and export canonical corpora
+        run: |
+          set -euo pipefail
+          echo "EFFECTIVE_CHECKOUT_SHA=$(git rev-parse HEAD)"
+          python -m scripts.ir_lab24_corpus export --out lab24-artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lab24-corpora-${{ matrix.replica }}
+          path: lab24-artifacts/
+          if-no-files-found: error
+          retention-days: 30
+  compare-independent-jobs:
+    needs: regenerate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lab24-corpora-*
+          path: independent
+      - name: Verify independent reproductions and acceptance gates
+        run: |
+          set -euo pipefail
+          echo "EFFECTIVE_CHECKOUT_SHA=$(git rev-parse HEAD)"
+          for seed in 20261217 20261218; do
+            cmp "independent/lab24-corpora-a/seed-${seed}.jsonl" "independent/lab24-corpora-b/seed-${seed}.jsonl"
+            cmp "independent/lab24-corpora-a/seed-${seed}.sha256" "independent/lab24-corpora-b/seed-${seed}.sha256"
+            echo "MATCH seed=${seed} sha256=$(cat independent/lab24-corpora-a/seed-${seed}.sha256)"
+          done
+          python -m scripts.ir_lab24_corpus compare --out independent/lab24-corpora-a

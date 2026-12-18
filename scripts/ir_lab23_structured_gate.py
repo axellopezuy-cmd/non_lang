@@ -78,9 +78,9 @@ def evaluate(cases):
     return cases
 
 
-def negative_control():
+def negative_control(seed=20261217):
     """Deliberately destroy taken-loop coverage; the gate MUST reject it."""
-    original = list(structured())
+    original = list(structured(seed=seed))
     damaged = []
     changed = 0
     for name, program in original:
