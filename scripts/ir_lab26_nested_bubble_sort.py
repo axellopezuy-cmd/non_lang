@@ -85,21 +85,57 @@ def make_program(values):
     # Stable branch classification for on_backward_branch callback.
     return encode(code), {name:labels[name] for name in ("outer","inner")}
 
+def initialization_steps(values):
+    # Two control-register constants, one end-address constant, and 8 stores.
+    # A high value takes 37 instructions; MASK uses a 3-instruction special case.
+    def value_cost(value):
+        return 3 if value == MASK or value < (1 << 32) else 37
+    return 3 + sum(value_cost(value) for value in values)
+
+def predicted_steps(values):
+    inversions = sum(values[i] > values[j]
+                     for i in range(8) for j in range(i + 1, 8))
+    # 7 outer passes; 28 comparisons; 18 baseline instructions per
+    # comparison; 2 additional instructions per actual swap; final HALT.
+    sort_steps = 7 * (1 + 3 + 10) + 28 * 18 + 2 * inversions + 1
+    return initialization_steps(values) + sort_steps
+
 def static_bound():
-    # Per-value initialization worst case: address CONST + high CONST +
-    # 32 doubling ADDs + low CONST + ADD + STORE = 37 instructions.
-    init = 2 + 8*37 + 1
-    # Outer setup CONST r0=0: 1 per pass.
-    # Each inner iteration: LT_U, BR_IF, LOAD64, MOV, 8 ADD, LOAD64,
-    # LT_U, BR_IF, 2 STORE64 + ADD (worst swap), MOV, BR = 20.
-    # (The non-swap route instead uses a forward BR and omits 3 swap ops.)
-    inner_max = 20
-    # End-of-inner LT_U + untaken BR_IF + BR = 3.
-    # Outer update 8 SUB + LT_U + BR_IF = 10.
-    return init + 7*(1+3+10) + 28*inner_max
+    # Eight high non-MASK values, all 28 adjacent swaps, including HALT.
+    return 3 + 8 * 37 + 7 * (1 + 3 + 10) + 28 * 20 + 1
 
 T = static_bound()
-B = (3*T+1)//2
+B = (3*T + 1)//2
+
+def adversarial_step_cases(backends):
+    base = [(1 << 64) - k for k in range(2, 10)]
+    cases = (
+        ("descending", base, 28),
+        ("ascending", list(reversed(base)), 0),
+        ("mixed", [base[i] for i in (3, 0, 5, 2, 7, 1, 6, 4)], None),
+    )
+    for name, values, expected_swaps in cases:
+        code, _ = make_program(values)
+        result = run(code, max_steps=B)
+        inversions = sum(values[i] > values[j]
+                         for i in range(8) for j in range(i + 1, 8))
+        if expected_swaps is not None:
+            assert inversions == expected_swaps, (name, inversions)
+        init_steps = initialization_steps(values)
+        sort_steps = predicted_steps(values) - init_steps
+        assert result.steps == predicted_steps(values), (
+            name, result.steps, predicted_steps(values))
+        assert result.registers[6] == inversions
+        assert [int.from_bytes(result.memory[i:i+8], "little")
+                for i in range(0, 64, 8)] == sorted(values)
+        for backend, mode in backends:
+            if mode != "skip":
+                compare(code, result, backend, mode)
+        print(json.dumps(dict(event="adversarial_bound", case=name,
+            initialization_steps=init_steps, sorting_steps=sort_steps,
+            swaps=inversions, theoretical_steps=predicted_steps(values),
+            measured_steps=result.steps, budget=B)), flush=True)
+    assert T == 958 and B == 1437
 
 def native_outcome(data, backend, mode, budget=B):
     with tempfile.TemporaryDirectory() as td:
@@ -203,6 +239,7 @@ def main():
         parser.error("qemu-aarch64 unavailable")
     print(json.dumps(dict(event="budget",theoretical=T,budget=B,margin="50%")),flush=True)
     checks(args)
+    adversarial_step_cases([(ir_x86_64,args.x86),(ir_arm64,args.arm64)])
     for seed in SEEDS:
         rows=[]
         for index,original in enumerate(corpus(seed)):
@@ -220,6 +257,7 @@ def main():
             external=backward.count("outer")
             assert len(backward)==internal+external
             assert len(backward)>=20 and internal>=15 and external>=5, (seed,index,backward)
+            assert result.steps == predicted_steps(original), (seed,index,result.steps,predicted_steps(original))
             assert result.steps<=T,(seed,index,result.steps,T)
             for backend,mode in ((ir_x86_64,args.x86),(ir_arm64,args.arm64)):
                 if mode!="skip": compare(bytecode,result,backend,mode)
