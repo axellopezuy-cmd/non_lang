@@ -46,6 +46,29 @@ There is **no global priority based on fullness**: traps are determined by the *
 7. **Budget precedence**: stop with zero remaining budget immediately before a failing PUSH, POP or CALL; assert the budget outcome and no attempted-instruction mutation.
 8. **Compatibility**: retain Lab 21/22 edge cases and differential fixtures unchanged. Test HALT with outstanding data entries and RET without implicit data-stack cleanup.
 
+## Precommitted generated-suite coverage gate (before structured generator)
+
+The native differential gate uses **two separate deterministic suites of 200 programs each**. Preserve the existing unconstrained random suite, including its naturally occurring traps; do not combine its coverage counters with the structured suite or compare individual programs across generator revisions merely because their seeds are equal.
+
+For the **structured** suite, coverage is counted from **instructions actually executed by the reference interpreter**, once per program per metric (not from opcode presence). Freeze these thresholds before implementing the generator:
+
+| Executed property | Required programs out of 200 |
+| --- | ---: |
+| At least one successful PUSH | >=170 |
+| At least one successful POP | >=160 |
+| Both successful PUSH and successful POP | >=150 |
+| At least one **taken** backward branch | >=60 |
+| A **taken** backward branch while `dsp > 0` | >=40 |
+| Successful CALL **and** RET while saved data remains live (`dsp > 0` at both) | >=40 |
+| **Both** a taken backward branch with `dsp > 0` and a successful CALL/RET with live data in the same program | >=20 |
+| Deliberately invalid terminal programs | 10–20 inclusive |
+
+The PUSH/POP percentages are **basic sanity floors**, not evidence of meaningful coverage on their own: pairing these instructions by construction can satisfy them trivially. The meaningful acceptance conditions are **executed control flow while data is live**, especially the combined condition. A backward branch counts only when its target is actually taken and `dsp > 0` at that transition; merely containing a loop or PUSH does not count. CALL/RET counts only if both execute successfully with `dsp > 0` at their respective transitions. Report all metrics, including overlap, from the reference execution.
+
+Deliberately invalid cases must cover **at least four distinct failure classes**, including **POP on an empty data stack, 33rd PUSH on a full data stack, 33rd CALL on a full return stack, and RET without a pending call**. Do not fill the invalid quota with copies of one trap. Each class must have at least one executed case, with the expected trap and unmodified pre-trap state checked. The remaining invalid cases should vary failure point, state and control flow. Preserve additional directed budget-before-trap and simultaneous-full-stack fixtures independently.
+
+Keep structured randomness in values, registers, depths and paths; guarantee reachable balanced stack operations and useful CALL/RET and loop combinations rather than relying on chance. Run both 200-program suites against the reference, ARM64 and x86-64, comparing full observable state and terminal outcome. The gate fails if any threshold or distinct-invalid-class requirement is missed, even if all native/reference comparisons pass. Do not relax thresholds after measuring. Require all five CI workflows green on the **same exact head SHA** before proposing integration.
+
 ## Oracle, implementation and completion gate
 
 - First add reference interpreter semantics and deterministic fixtures. Capture exact reference state and completed-step counts **from execution**, never guess them.
