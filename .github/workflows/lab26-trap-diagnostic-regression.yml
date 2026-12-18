@@ -1,7 +1,7 @@
 name: Lab 26 trap diagnostics and Labs 21-23 regressions
 on:
   push:
-    branches: [lab26-trap-diagnostic-regression]
+    branches: [lab26-trap-diagnostic-regression, lab26-exact-step-bound]
   workflow_dispatch:
 jobs:
   x86-diagnostics:
