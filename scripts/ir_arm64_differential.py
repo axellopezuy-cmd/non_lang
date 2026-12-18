@@ -1,3 +1,4 @@
+from scripts.ir_lab23_cross_stack import cross_stack_cases
 from scripts.ir_differential_protocol import expected_native_bytes, expected_native_exit
 """Native ARM64 differential testing: every program compared with IR oracle."""
 import platform
@@ -108,10 +109,10 @@ def main():
                 I(POP,dst=2),I(ADD,dst=0,a=0,b=2),I(RET),
                 I(CONST,dst=0,imm=0),I(POP,dst=2),I(RET)]),
         ]
-        for name,program in list(cases()) + lab23_cases:
+        for name,program in list(cases()) + lab23_cases + list(cross_stack_cases()):
             code=encode(program)
             t=time.perf_counter()
-            budget = RETURN_STACK_LIMIT if name=="call-budget-before-33" else 1000
+            budget = (64 if name == "lab23-cross-budget-first" else RETURN_STACK_LIMIT if name=="call-budget-before-33" else 1000)
             expected=run(code, max_steps=budget, diagnostic=True)
             if name == "call-overflow-33":
                 assert isinstance(expected, DiagnosticOutcome) and expected.kind == "error" and expected.steps == 33
@@ -120,6 +121,12 @@ def main():
             elapsed_reference+=time.perf_counter()-t
             if name == 'lab23-arm64-recursion':
                 assert expected.exit_code == 6 and expected.steps == 40 and expected.dsp == 0
+            if name.startswith("lab23-cross-"):
+                target_kind = "budget_exhausted" if name.endswith("budget-first") else "error"
+                target_steps = 64 if name.endswith("budget-first") else 66 if name.endswith("push-first") else 65
+                target_dsp = 256 if name.endswith("push-first") else 248
+                assert expected.kind == target_kind and expected.steps == target_steps and expected.dsp == target_dsp, (
+                    name, expected)
             build(code,src,exe,max_steps=budget)
             t=time.perf_counter()
             result=subprocess.run([str(exe)],capture_output=True,check=False)
