@@ -119,6 +119,8 @@ def main():
     reports = []
     for seed in SEEDS:
         swapping = swaps = maximum_steps = 0
+        measured_swaps = []
+        measured_steps = []
         for index, original in enumerate(inputs(seed)):
             expected = sorted(original)  # independent original Python list
             bytecode = make_program(original)
@@ -130,6 +132,9 @@ def main():
                                                for i in range(8) for j in range(i+1,8)), (
                                                    seed,index,"swap count mismatch")
             count = result.registers[6]
+            measured_swaps.append(count)
+            measured_steps.append(result.steps)
+            print(json.dumps(dict(event='case', seed=seed, index=index, swaps=count, steps=result.steps), sort_keys=True), flush=True)
             swapping += count > 0
             swaps += count
             maximum_steps = max(maximum_steps, result.steps)
@@ -141,7 +146,8 @@ def main():
         assert swaps >= MIN_TOTAL_SWAPS, (seed,swaps)
         reports.append(dict(seed=seed,programs=CASES_PER_SEED,
                             swapping_programs=swapping,total_swaps=swaps,
-                            maximum_steps=maximum_steps,x86=args.x86,arm64=args.arm64))
+                            maximum_steps=maximum_steps,swap_vector=measured_swaps,
+                            step_vector=measured_steps,x86=args.x86,arm64=args.arm64))
     print(json.dumps({"isolated_max_u64":"passed","max_steps_budget":MAX_STEPS,
                       "reports":reports},indent=2))
 
