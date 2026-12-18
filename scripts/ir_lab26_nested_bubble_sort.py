@@ -114,8 +114,12 @@ def compare(data, reference, backend, mode):
     assert native.returncode == expected_native_exit(reference), (
         backend.__name__,native.returncode,expected_native_exit(reference),native.stderr[:200])
     if isinstance(reference, DiagnosticOutcome):
-        # Native trap protocol exits 200/201 without a success-state payload.
+        # Native traps preserve the established NLIRDG01 full-state wire format
+        # on stderr, never stdout. Normal success output remains unchanged.
         assert native.stdout == b"", (backend.__name__, "trap emitted stdout")
+        assert native.stderr == expected_native_bytes(reference), (
+            backend.__name__, "trap diagnostic mismatch",
+            len(native.stderr), len(expected_native_bytes(reference)))
     else:
         assert native.stdout == expected_native_bytes(reference), (
             backend.__name__,len(native.stdout),len(expected_native_bytes(reference)))
