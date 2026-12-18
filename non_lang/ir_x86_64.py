@@ -7,7 +7,7 @@ bytes to stderr: 8 u64 registers, 256 memory bytes, u64 completed IR steps.
 """
 from pathlib import Path
 import subprocess
-from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, RETURN_STACK_LIMIT
+from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, PUSH, POP, DATA_STACK_SIZE, RETURN_STACK_LIMIT
 
 REGS = tuple(f"r{i}" for i in range(8, 16))
 SPILL_COUNT = 0
@@ -18,8 +18,10 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
         raise ValueError("max_steps out of range")
     lines = [".intel_syntax noprefix", ".text", ".global _start", "_start:",
              "lea rbx, [rip + state]", "lea rdx, [rip + return_stack]",
-             "xor rsi, rsi", "xor ecx, ecx"]
+             "xor rsi, rsi", "xor ecx, ecx",
+             "xor ebp, ebp"]
     lines += [f"xor {r}, {r}" for r in REGS]
+    extended = any(i.op in (PUSH, POP) for i in program)
     for pc, i in enumerate(program):
         d, a, b = (REGS[v] for v in (i.dst, i.a, i.b))
         lines += [f"L{pc}:", f"cmp rsi, {max_steps}", "jae budget_exhausted", "inc rsi"]
@@ -51,6 +53,13 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
                 lines.append(f"mov {d}, QWORD PTR [rbx + rdi + 64]")
             else:
                 lines.append(f"mov QWORD PTR [rbx + rdi + 64], {b}")
+        elif i.op == PUSH:
+            lines += [f"cmp rbp, {DATA_STACK_SIZE}", "jae trap",
+                      "lea rax, [rip + data_stack]", f"mov QWORD PTR [rax + rbp], {a}",
+                      "add rbp, 8"]
+        elif i.op == POP:
+            lines += ["test rbp, rbp", "jz trap", "sub rbp, 8",
+                      "lea rax, [rip + data_stack]", f"mov {d}, QWORD PTR [rax + rbp]"]
         elif i.op == CALL:
             lines += [f"cmp rcx, {RETURN_STACK_LIMIT}", "jae trap",
                       f"mov eax, {pc + 1}", "mov QWORD PTR [rdx + rcx*8], rax",
@@ -63,21 +72,30 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
             lines.append("jmp trap")
         elif i.op == HALT:
             lines += [f"mov QWORD PTR [rbx + {j*8}], {r}" for j, r in enumerate(REGS)]
+            if extended:
+                lines += ["mov eax, 1", "mov edi, 1", "lea rsi, [rip + data_stack]",
+                          "mov edx, 256", "syscall", "cmp rax, 256", "jne trap",
+                          "mov QWORD PTR [rbx + 320], rbp", "mov eax, 1", "mov edi, 1",
+                          "lea rsi, [rbx + 320]", "mov edx, 8", "syscall"]
             lines += ["mov eax, 1", "mov edi, 1", "mov rsi, rbx",
                       "mov edx, 320", "syscall", "cmp rax, 320", "jne trap",
                       "xor edi, edi", "mov eax, 60", "syscall"]
-    lines += ["jmp trap", "budget_exhausted:", "mov ebp, 201", "jmp diagnostic",
-              "trap:", "mov ebp, 200", "diagnostic:"]
+    lines += ["jmp trap", "budget_exhausted:", "mov QWORD PTR [rbx + 328], 201", "jmp diagnostic",
+              "trap:", "mov QWORD PTR [rbx + 328], 200", "diagnostic:"]
     lines += [f"mov QWORD PTR [rbx + {j*8}], {r}" for j, r in enumerate(REGS)]
     lines += ["mov QWORD PTR [rbx + 320], rsi",
               "mov eax, 1", "mov edi, 2", "lea rsi, [rip + diagnostic_magic]",
               "mov edx, 8", "syscall",
               "mov eax, 1", "mov edi, 2", "mov rsi, rbx",
               "mov edx, 328", "syscall",
-              "mov edi, ebp", "mov eax, 60", "syscall",
+              *( ["mov eax, 1", "mov edi, 2", "lea rsi, [rip + data_stack]", "mov edx, 256", "syscall",
+                  "mov QWORD PTR [rbx + 336], rbp", "mov eax, 1", "mov edi, 2",
+                  "lea rsi, [rbx + 336]", "mov edx, 8", "syscall"] if extended else [] ),
+              "mov edi, DWORD PTR [rbx + 328]", "mov eax, 60", "syscall",
               ".section .rodata", "diagnostic_magic:", '.ascii "NLIRDG01"',
-              ".bss", ".balign 16", "state:", ".zero 328", ".balign 8", "return_stack:",
-              f".zero {RETURN_STACK_LIMIT * 8}"]
+              ".bss", ".balign 16", "state:", ".zero 344", ".balign 8", "return_stack:",
+              f".zero {RETURN_STACK_LIMIT * 8}", ".balign 8", "data_stack:",
+              f".zero {DATA_STACK_SIZE}"]
     return "\n".join(lines) + "\n"
 
 def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000):
