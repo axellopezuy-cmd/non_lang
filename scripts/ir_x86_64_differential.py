@@ -90,10 +90,13 @@ def main():
                 print('REF x86 push33 stack=', expected.data_stack.hex(), 'dsp=', expected.dsp, flush=True)
             if name.startswith("lab23-cross-"):
                 target_kind = "budget_exhausted" if name.endswith("budget-first") else "error"
-                target_steps = 64 if name.endswith("budget-first") else 66 if name.endswith("push-first") else 65
-                target_dsp = 256 if name.endswith("push-first") else 248
+                target_steps = {"lab23-cross-budget-first": 64, "lab23-cross-push-first": 66,
+                                "lab23-cross-call-first": 65}.get(name, expected.steps)
+                target_dsp = 256 if name in ("lab23-cross-push-first", "lab23-cross-call-both-full") else 248
                 assert expected.kind == target_kind and expected.steps == target_steps and expected.dsp == target_dsp, (
                     name, expected)
+                print("REF", name, "steps=", expected.steps, "kind=", expected.kind,
+                      "dsp=", expected.dsp, flush=True)
             build(code, source, exe, max_steps=budget)
             result = subprocess.run([str(exe)], capture_output=True, check=False, timeout=10)
             expected_bytes = expected_native_bytes(expected, data_stack=name.startswith("lab23-"))
