@@ -30,6 +30,46 @@ def cases():
                        I(STORE64,a=0,b=1),I(CONST,2,imm=2),
                        I(LOAD64,dst=3,a=2),I(HALT,a=3)]
 
+    # Lab 22: positional ABI case, compared byte-for-byte with the interpreter
+    # on BOTH native targets (x86-64 imports these shared cases).
+    yield "lab22-weighted4", [
+        I(CONST,dst=0,imm=3), I(CONST,dst=1,imm=5),
+        I(CONST,dst=2,imm=7), I(CONST,dst=3,imm=11),
+        I(CALL,imm=6), I(HALT,a=0),
+        I(ADD,dst=1,a=1,b=1),
+        I(ADD,dst=2,a=2,b=2), I(ADD,dst=2,a=2,b=2),
+        I(ADD,dst=3,a=3,b=3), I(ADD,dst=3,a=3,b=3),
+        I(ADD,dst=3,a=3,b=3),
+        I(ADD,dst=0,a=0,b=1), I(ADD,dst=0,a=0,b=2),
+        I(ADD,dst=0,a=0,b=3), I(RET),
+    ]
+
+    # Lab 22: nested calls with disjoint caller-managed save slots.
+    # Full register state includes v5=8 (address of second save slot).
+    yield "lab22-nested-saves", [
+        I(CONST,dst=0,imm=9), I(CONST,dst=4,imm=0),
+        I(STORE64,a=4,b=0), I(CALL,imm=6),
+        I(LOAD64,dst=1,a=4), I(HALT,a=0),
+        I(CONST,dst=0,imm=4), I(CONST,dst=5,imm=8),
+        I(STORE64,a=5,b=0), I(CONST,dst=0,imm=2),
+        I(CALL,imm=14), I(LOAD64,dst=2,a=5),
+        I(ADD,dst=0,a=0,b=2), I(RET),
+        I(CONST,dst=0,imm=7), I(RET),
+    ]
+
+    # Lab 22 negative: fixed-slot recursion overwrites caller state.
+    # Oracle: halt, v0=0, v3=1, 42 steps, all memory zero.
+    yield "lab22-recursion-fixed-slot", [
+        I(CONST,dst=0,imm=3), I(CALL,imm=4),
+        I(HALT,a=0), I(HALT),
+        I(CONST,dst=1,imm=0), I(STORE64,a=1,b=0),
+        I(CONST,dst=2,imm=0), I(EQ,dst=3,a=0,b=2),
+        I(BR_IF,a=3,imm=14), I(CONST,dst=2,imm=1),
+        I(SUB,dst=0,a=0,b=2), I(CALL,imm=4),
+        I(LOAD64,dst=2,a=1), I(ADD,dst=0,a=0,b=2),
+        I(RET),
+    ]
+
     # CALL/RET edge cases share the same state and diagnostic protocol.
     yield "call-single", [I(CALL,imm=3),I(HALT,a=0),I(HALT),
                           I(CONST,0,imm=7),I(RET)]
