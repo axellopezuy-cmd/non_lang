@@ -14,8 +14,8 @@ GENERATED_PER_SEED = 40
 
 def generated(seed, count=GENERATED_PER_SEED):
     rng = random.Random(seed)
-    ops = (CONST, MOV, ADD, SUB, EQ, LT_U, LOAD64, STORE64)
-    for index in range(count):
+    # Lab 23 gate: exclude PUSH/POP until BOTH native backends and\n    # their full-state diagnostic protocols support the new opcodes.\n    ops = (CONST, MOV, ADD, SUB, EQ, LT_U, LOAD64, STORE64)
+    assert 14 not in ops and 15 not in ops, 'PUSH/POP must stay gated until native parity'\n    for index in range(count):
         # Reserve a HALT and ensure each generated case exercises control flow.
         length = rng.randint(3, 24)
         program = []
