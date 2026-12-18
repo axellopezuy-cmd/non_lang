@@ -22,7 +22,7 @@ Se mantienen los **15 opcodes**. El intérprete en `non_lang/ir.py` resuelve `LO
 Instrumentar el **intérprete** con `on_backward_branch` o un mecanismo equivalente que cuente **saltos efectivamente tomados**, con PC origen/destino y clasificación por bucle. No basta contar instrucciones `BR` existentes.
 
 Por cada semilla de 40 casos válidos, exigir:
-- **Cada uno de los 40 programas válidos por semilla debe ejecutar ≥20 saltos hacia atrás tomados**, de los cuales **≥15** deben pertenecer al bucle interno y **≥5** al externo; no basta contar programas que tengan algún salto.
+- **No se permite salida anticipada basada en una bandera de intercambios; la estructura debe ser la clásica de 28 comparaciones.** Cada uno de los 40 programas válidos por semilla debe ejecutar ≥20 saltos hacia atrás tomados**, de los cuales **≥15** deben pertenecer al bucle interno y **≥5** al externo; no basta contar programas que tengan algún salto.
 - En la estructura clásica sin salida anticipada, el bucle interno realiza 28 comparaciones y toma **21 saltos de repetición** (6+5+4+3+2+1+0); el externo toma **6**, total **27 saltos hacia atrás por programa**. Estos conteos son la referencia estructural, sujetos a la ubicación real de las ramas en la implementación. La instrumentación debe medirlos y verificar que las ramas sean del algoritmo, no saltos artificiales.
 - **≥1 caso** (el descendente) que complete las 28 comparaciones y 28 intercambios esperados.
 
@@ -34,7 +34,7 @@ Registrar por programa `seed`, `index`, pasos IR, intercambios, saltos hacia atr
 2. Medir en el intérprete el descendente `[7,6,5,4,3,2,1,0]`, el descendente con duplicados `[7,7,5,5,3,3,1,1]`, el caso de extremos y los 80 programas válidos. Registrar `M = máximo_observado` y comprobar **`M <= T`**. Si falla, el modelo estático o el programa están equivocados: no ampliar silenciosamente la cota.
 3. Fijar **`B = ceil(1.5 × T)`** (50 % de margen sobre la cota **teórica**, no sobre el máximo empírico). Registrar `T`, `M`, `B`, la fórmula expandida y el SHA de la implementación. Si se modifica el programa, recalcular `T` antes de volver a medir.
 4. Comprobar que los 80 programas válidos terminan dentro de `B`. Distinguir los pasos medidos del intérprete de los contadores no disponibles de los backends nativos.
-5. **Control negativo de no terminación:** un programa IR intencionalmente no terminante con un salto hacia atrás tomado indefinidamente, con un presupuesto acotado específico, debe producir `budget_exhausted` en intérprete y terminación equivalente de presupuesto en ambos backends; verificar que no se confunda con `error` de memoria ni con un `HALT` válido. Comprobar los mecanismos de terminación/diagnóstico de cada backend antes de declarar equivalencia.
+5. **Control negativo de no terminación:** un programa IR intencionalmente no terminante con un salto hacia atrás tomado indefinidamente, con exactamente el mismo presupuesto `B` que los 80 programas válidos, debe producir `budget_exhausted` en intérprete y terminación equivalente de presupuesto en ambos backends; verificar que no se confunda con `error` de memoria ni con un `HALT` válido. Comprobar los mecanismos de terminación/diagnóstico de cada backend antes de declarar equivalencia.
 
 ## Control negativo de índice fuera de límites
 
