@@ -22,7 +22,7 @@ def structured(seed=20261217, count=200):
         elif invalid == 2:  # intentionally invalid: 33rd CALL
             p = [I(CONST, dst=1, imm=v), I(CALL, imm=1)]
         elif invalid == 3:  # intentionally invalid: RET empty
-            p = [I(RET)]
+            p = [I(CONST, dst=1, imm=v), I(RET)]
         else:
             # A live value survives a nested CALL, and a counted loop runs
             # with dsp > 0. The loop body varies in length and stack depth.
