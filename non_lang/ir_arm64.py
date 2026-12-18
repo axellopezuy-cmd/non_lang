@@ -7,7 +7,7 @@ Requires a native AArch64 Linux GNU assembler/linker.
 """
 from pathlib import Path
 import subprocess
-from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, RETURN_STACK_LIMIT
+from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, PUSH, POP, DATA_STACK_SIZE, RETURN_STACK_LIMIT
 
 def assembly(code: bytes, max_steps: int = 10000) -> str:
     instructions = decode(code)
@@ -17,9 +17,12 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
              "adrp x19, state", "add x19, x19, :lo12:state",
              "mov x20, #0", "mov x21, #0",
              "adrp x25, return_stack", "add x25, x25, :lo12:return_stack",
-             "mov x24, #0"]
+             "mov x24, #0",
+             "adrp x26, data_stack", "add x26, x26, :lo12:data_stack",
+             "mov x27, #0"]
     # x9-x16: eight virtual registers; no register spills in this backend.
     lines += [f"mov x{9+i}, #0" for i in range(8)]
+    extended = any(i.op in (PUSH, POP) for i in instructions)
     for pc, ins in enumerate(instructions):
         d,a,b = (f"x{9+v}" for v in (ins.dst, ins.a, ins.b))
         lines += [f"L{pc}:",
@@ -55,6 +58,12 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
                     lines += [f"ldrb w21, [x17, #{j}]"]
                     if j: lines.append(f"orr {d}, {d}, x21, lsl #{j*8}")
                     else: lines.append(f"orr {d}, {d}, x21")
+        elif ins.op == PUSH:
+            lines += [f"cmp x27, #{DATA_STACK_SIZE}", "b.hs trap",
+                      f"str {a}, [x26, x27]", "add x27, x27, #8"]
+        elif ins.op == POP:
+            lines += ["cbz x27, trap", "sub x27, x27, #8",
+                      f"ldr {d}, [x26, x27]"]
         elif ins.op == CALL:
             lines += [f"cmp x24, #{RETURN_STACK_LIMIT}", "b.hs trap",
                       f"mov x17, #{pc + 1}",
@@ -68,6 +77,10 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
             lines.append("b trap")
         elif ins.op == HALT:
             lines += [f"str x{9+i}, [x19, #{i*8}]" for i in range(8)]
+            if extended:
+                lines += ["mov x0, #1", "mov x1, x26", "mov x2, #256", "mov x8, #64", "svc #0",
+                          "cmp x0, #256", "b.ne trap", "str x27, [x19, #320]",
+                          "mov x0, #1", "add x1, x19, #320", "mov x2, #8", "mov x8, #64", "svc #0"]
             lines += ["mov x0, #1", "mov x1, x19", "mov x2, #320",
                       "mov x8, #64", "svc #0",
                       "cmp x0, #320", "b.ne trap",
@@ -81,10 +94,13 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
               "mov x8, #64", "svc #0",
               "mov x0, #2", "mov x1, x19", "mov x2, #328",
               "mov x8, #64", "svc #0",
+              *( ["mov x0, #2", "mov x1, x26", "mov x2, #256", "mov x8, #64", "svc #0",
+                  "str x27, [x19, #320]", "mov x0, #2", "add x1, x19, #320", "mov x2, #8", "mov x8, #64", "svc #0"] if extended else [] ),
               "mov x0, x22", "mov x8, #93", "svc #0",
               ".section .rodata", "diagnostic_magic:", '.ascii "NLIRDG01"',
               ".bss", ".balign 16", "state:", ".skip 328", ".balign 8", "return_stack:",
-              f".skip {RETURN_STACK_LIMIT * 8}"]
+              f".skip {RETURN_STACK_LIMIT * 8}", ".balign 8", "data_stack:",
+              f".skip {DATA_STACK_SIZE}"]
     return "\n".join(lines) + "\n"
 
 def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000):
