@@ -30,6 +30,20 @@ def cases():
                        I(STORE64,a=0,b=1),I(CONST,2,imm=2),
                        I(LOAD64,dst=3,a=2),I(HALT,a=3)]
 
+    # Lab 22: positional ABI case, compared byte-for-byte with the interpreter
+    # on BOTH native targets (x86-64 imports these shared cases).
+    yield "lab22-weighted4", [
+        I(CONST,dst=0,imm=3), I(CONST,dst=1,imm=5),
+        I(CONST,dst=2,imm=7), I(CONST,dst=3,imm=11),
+        I(CALL,imm=6), I(HALT,a=0),
+        I(ADD,dst=1,a=1,b=1),
+        I(ADD,dst=2,a=2,b=2), I(ADD,dst=2,a=2,b=2),
+        I(ADD,dst=3,a=3,b=3), I(ADD,dst=3,a=3,b=3),
+        I(ADD,dst=3,a=3,b=3),
+        I(ADD,dst=0,a=0,b=1), I(ADD,dst=0,a=0,b=2),
+        I(ADD,dst=0,a=0,b=3), I(RET),
+    ]
+
     # CALL/RET edge cases share the same state and diagnostic protocol.
     yield "call-single", [I(CALL,imm=3),I(HALT,a=0),I(HALT),
                           I(CONST,0,imm=7),I(RET)]
