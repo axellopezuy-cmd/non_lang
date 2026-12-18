@@ -152,19 +152,23 @@ def checks(args):
                         native = native_outcome(code,backend,mode)
                         expected = expected_native_bytes(ref)
                         assert len(expected) == 336 and expected[:8] == b"NLIRDG01"
-                        # Deliberately corrupt the interpreter's step count.
-                        corrupted = bytearray(expected)
-                        corrupted[328] ^= 1
-                        try:
-                            verify_diagnostic(native.stderr, bytes(corrupted), backend.__name__)
-                        except AssertionError as error:
-                            assert "diagnostic byte mismatch" in str(error), str(error)
-                            print(json.dumps(dict(event="negative_diagnostic",
-                                backend=backend.__name__, address=249, opcode=op,
-                                field="steps", result="rejected",
-                                message="diagnostic byte mismatch")),flush=True)
-                        else:
-                            raise AssertionError("negative diagnostic unexpectedly accepted")
+                        # Independent negative controls for each diagnostic field.
+                        # NLIRDG01 (8 bytes), registers (64), memory (256), steps (8).
+                        for field, offset in (("registers", 8), ("memory", 72),
+                                              ("steps", 328)):
+                            corrupted = bytearray(expected)
+                            corrupted[offset] ^= 1
+                            try:
+                                verify_diagnostic(native.stderr, bytes(corrupted), backend.__name__)
+                            except AssertionError as error:
+                                assert "diagnostic byte mismatch" in str(error), str(error)
+                                print(json.dumps(dict(event="negative_diagnostic",
+                                    backend=backend.__name__, address=249, opcode=op,
+                                    field=field, result="rejected",
+                                    message="diagnostic byte mismatch")),flush=True)
+                            else:
+                                raise AssertionError(
+                                    f"negative diagnostic unexpectedly accepted: {field}")
             print(json.dumps(dict(event="memory_boundary",address=addr,opcode=op,
                                   result="error" if addr==249 else "success")),flush=True)
     # Deliberately nonterminating BR: same B as the valid corpus.
