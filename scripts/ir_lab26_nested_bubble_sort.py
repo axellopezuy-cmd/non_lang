@@ -12,6 +12,7 @@ from non_lang.ir import (Instruction as I, encode, run, CONST, MOV, ADD, SUB,
 from non_lang import ir_x86_64, ir_arm64
 from scripts.ir_lab25_bubble_sort import inputs as old_inputs
 from scripts.ir_differential_protocol import expected_native_bytes, expected_native_exit
+from non_lang.ir import DiagnosticOutcome
 
 SEEDS = (20261217, 20261218)
 N = 40
@@ -112,8 +113,12 @@ def compare(data, reference, backend, mode):
     native=native_outcome(data,backend,mode)
     assert native.returncode == expected_native_exit(reference), (
         backend.__name__,native.returncode,expected_native_exit(reference),native.stderr[:200])
-    assert native.stdout == expected_native_bytes(reference), (
-        backend.__name__,len(native.stdout),len(expected_native_bytes(reference)))
+    if isinstance(reference, DiagnosticOutcome):
+        # Native trap protocol exits 200/201 without a success-state payload.
+        assert native.stdout == b"", (backend.__name__, "trap emitted stdout")
+    else:
+        assert native.stdout == expected_native_bytes(reference), (
+            backend.__name__,len(native.stdout),len(expected_native_bytes(reference)))
 
 def checks(args):
     backends=[(ir_x86_64,args.x86),(ir_arm64,args.arm64)]
