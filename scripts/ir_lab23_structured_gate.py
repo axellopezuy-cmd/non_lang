@@ -85,12 +85,12 @@ def negative_control():
     changed = 0
     for name, program in original:
         index = int(name.rsplit("-", 1)[-1])
-        if index % 40 >= 4 and changed < 110:
+        if index % 40 >= 4 and changed < 150:
             program = [I(CONST, dst=0, imm=index + 1), I(PUSH, a=0),
                        I(POP, dst=1), I(HALT, a=1)]
             changed += 1
         damaged.append((name, program))
-    assert changed == 110
+    assert changed == 150
     try:
         evaluate(damaged)
     except AssertionError as exc:
