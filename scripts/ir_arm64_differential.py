@@ -1,5 +1,5 @@
 from scripts.ir_lab23_structured import structured
-from scripts.ir_lab23_structured_gate import evaluate
+from scripts.ir_lab23_structured_gate import evaluate, negative_control
 from scripts.ir_lab23_cross_stack import cross_stack_cases
 from scripts.ir_differential_protocol import expected_native_bytes, expected_native_exit
 """Native ARM64 differential testing: every program compared with IR oracle."""
@@ -89,6 +89,7 @@ def cases():
     yield "call-return-fallthrough", [I(CALL,imm=2),I(HALT),I(RET)]
 
 def main():
+    negative_control()
     if platform.machine().lower() not in ("aarch64","arm64"):
         raise RuntimeError("native ARM64 required")
     elapsed_native=0.0
