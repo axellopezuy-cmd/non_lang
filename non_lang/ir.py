@@ -81,7 +81,7 @@ class DiagnosticOutcome:
     dsp: int = 0
     data_stack: bytes = bytes(DATA_STACK_SIZE)
 
-def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnostic=False, on_stack_op=None) -> Result:
+def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnostic=False, on_stack_op=None, on_control_event=None) -> Result:
     instructions = decode(program)
     if max_steps <= 0:
         raise ValueError("max_steps must be positive")
@@ -127,11 +127,13 @@ def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnos
             if len(return_stack) >= RETURN_STACK_LIMIT:
                 return terminate("error", "return stack overflow")
             return_stack.append(pc + 1)
+            if on_control_event is not None: on_control_event("call", dsp, len(return_stack), pc, i.imm)
             next_pc = i.imm
         elif i.op == RET:
             if not return_stack:
                 return terminate("error", "return without call")
             next_pc = return_stack.pop()
+            if on_control_event is not None: on_control_event("ret", dsp, len(return_stack), pc, next_pc)
         elif i.op == PUSH:
             if dsp >= DATA_STACK_SIZE:
                 if on_stack_op is not None: on_stack_op("push", False)
@@ -156,6 +158,7 @@ def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnos
                 regs[i.dst] = int.from_bytes(memory[addr:addr+8], "little")
             else:
                 memory[addr:addr+8] = regs[i.b].to_bytes(8, "little")
-        if on_backward_branch is not None and next_pc < pc and i.op in (BR, BR_IF):
-            on_backward_branch(pc, next_pc)
+        if next_pc < pc and i.op in (BR, BR_IF):
+            if on_backward_branch is not None: on_backward_branch(pc, next_pc)
+            if on_control_event is not None: on_control_event("backward", dsp, len(return_stack), pc, next_pc)
         pc = next_pc
