@@ -109,7 +109,9 @@ def main():
                 I(POP,dst=2),I(ADD,dst=0,a=0,b=2),I(RET),
                 I(CONST,dst=0,imm=0),I(POP,dst=2),I(RET)]),
         ]
-        for name,program in list(cases()) + lab23_cases + list(cross_stack_cases()):
+        from scripts.ir_x86_64_differential import generated, SEEDS
+        generated_cases = [item for seed in SEEDS for item in generated(seed)]
+        for name,program in list(cases()) + lab23_cases + list(cross_stack_cases()) + generated_cases:
             code=encode(program)
             t=time.perf_counter()
             budget = (64 if name == "lab23-cross-budget-first" else RETURN_STACK_LIMIT if name=="call-budget-before-33" else 1000)
@@ -144,7 +146,7 @@ def main():
             t=time.perf_counter()
             result=subprocess.run([str(exe)],capture_output=True,check=False)
             elapsed_native+=time.perf_counter()-t
-            extended = name.startswith("lab23-")
+            extended = any(i.op in (PUSH, POP) for i in program)
             expected_bytes = expected_native_bytes(expected, data_stack=extended)
             expected_code = expected_native_exit(expected)
             actual = result.stderr if isinstance(expected, DiagnosticOutcome) else result.stdout
