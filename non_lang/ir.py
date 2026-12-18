@@ -81,7 +81,7 @@ class DiagnosticOutcome:
     dsp: int = 0
     data_stack: bytes = bytes(DATA_STACK_SIZE)
 
-def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnostic=False) -> Result:
+def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnostic=False, on_stack_op=None) -> Result:
     instructions = decode(program)
     if max_steps <= 0:
         raise ValueError("max_steps must be positive")
@@ -134,14 +134,18 @@ def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnos
             next_pc = return_stack.pop()
         elif i.op == PUSH:
             if dsp >= DATA_STACK_SIZE:
+                if on_stack_op is not None: on_stack_op("push", False)
                 return terminate("error", "data stack overflow")
             data_stack[dsp:dsp+8] = regs[i.a].to_bytes(8, "little")
             dsp += 8
+            if on_stack_op is not None: on_stack_op("push", True)
         elif i.op == POP:
             if dsp == 0:
+                if on_stack_op is not None: on_stack_op("pop", False)
                 return terminate("error", "data stack underflow")
             dsp -= 8
             regs[i.dst] = int.from_bytes(data_stack[dsp:dsp+8], "little")
+            if on_stack_op is not None: on_stack_op("pop", True)
         elif i.op == HALT:
             return Result(regs[i.a] & 255, tuple(regs), bytes(memory), steps, dsp, bytes(data_stack))
         elif i.op in (LOAD64, STORE64):
