@@ -1,3 +1,4 @@
+from scripts.ir_differential_protocol import expected_native_bytes, expected_native_exit
 """Native x86-64 differential suite, including deterministic generated programs."""
 import platform
 import random
@@ -88,16 +89,13 @@ def main():
                 print('REF x86 push33 stack=', expected.data_stack.hex(), 'dsp=', expected.dsp, flush=True)
             build(code, source, exe, max_steps=budget)
             result = subprocess.run([str(exe)], capture_output=True, check=False, timeout=10)
-            if isinstance(expected, DiagnosticOutcome):
-                expected_bytes = (b"NLIRDG01" + b"".join(r.to_bytes(8, "little") for r in expected.registers)
-                                  + expected.memory + expected.steps.to_bytes(8, "little"))
-                expected_code = 201 if expected.kind == "budget_exhausted" else 200
-                assert result.returncode == expected_code and result.stdout == b"" and result.stderr == expected_bytes, (
-                    name, expected.kind, result.returncode, result.stdout.hex(), result.stderr.hex(), expected_bytes.hex())
-            else:
-                expected_bytes = b"".join(r.to_bytes(8, "little") for r in expected.registers) + expected.memory
-                assert result.returncode == 0 and result.stdout == expected_bytes and not result.stderr, (
-                    name, result.returncode, result.stdout.hex(), expected_bytes.hex(), result.stderr.hex())
+            expected_bytes = expected_native_bytes(expected, data_stack=name.startswith("lab23-"))
+            expected_code = expected_native_exit(expected)
+            actual = result.stderr if isinstance(expected, DiagnosticOutcome) else result.stdout
+            other = result.stdout if isinstance(expected, DiagnosticOutcome) else result.stderr
+            assert result.returncode == expected_code and not other and actual == expected_bytes, (
+                name, getattr(expected, "kind", "halt"), expected.steps,
+                result.returncode, actual.hex(), expected_bytes.hex())
             total += 1
             print('PASS', name, 'steps=', expected.steps, 'kind=', getattr(expected, 'kind', 'halt'), flush=True)
     print(f"PASS total={total}, fixed={len(shared_cases)}, generated={len(SEEDS)*GENERATED_PER_SEED}")
