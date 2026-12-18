@@ -81,12 +81,20 @@ class DiagnosticOutcome:
     dsp: int = 0
     data_stack: bytes = bytes(DATA_STACK_SIZE)
 
-def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnostic=False, on_stack_op=None, on_control_event=None) -> Result:
+def run(program: bytes, max_steps: int = 10000, on_backward_branch=None, diagnostic=False, on_stack_op=None, on_control_event=None, initial_memory=None) -> Result:
+    # Interface validation precedes decoding and execution; invalid input is not an IR trap.
+    if initial_memory is not None:
+        if not isinstance(initial_memory, bytes):
+            raise TypeError("initial_memory must be bytes")
+        if len(initial_memory) != 64:
+            raise ValueError("initial_memory must contain exactly 64 bytes")
     instructions = decode(program)
     if max_steps <= 0:
         raise ValueError("max_steps must be positive")
     regs = [0] * REGISTERS
     memory = bytearray(MEMORY_SIZE)
+    if initial_memory is not None:
+        memory[:64] = initial_memory
     pc = 0
     steps = 0
     return_stack = []
