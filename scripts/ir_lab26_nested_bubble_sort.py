@@ -109,6 +109,14 @@ def native_outcome(data, backend, mode, budget=B):
         cmd=[str(exe)] if mode=="native" else ["qemu-aarch64",str(exe)]
         return subprocess.run(cmd,capture_output=True,timeout=30)
 
+def verify_diagnostic(actual, expected, backend_name):
+    assert len(actual) == len(expected), (
+        backend_name, "diagnostic length mismatch", len(actual), len(expected))
+    assert actual == expected, (
+        backend_name, "diagnostic byte mismatch",
+        next(i for i, (a, b) in enumerate(zip(actual, expected)) if a != b))
+
+
 def compare(data, reference, backend, mode):
     native=native_outcome(data,backend,mode)
     assert native.returncode == expected_native_exit(reference), (
@@ -117,9 +125,7 @@ def compare(data, reference, backend, mode):
         # Native traps preserve the established NLIRDG01 full-state wire format
         # on stderr, never stdout. Normal success output remains unchanged.
         assert native.stdout == b"", (backend.__name__, "trap emitted stdout")
-        assert native.stderr == expected_native_bytes(reference), (
-            backend.__name__, "trap diagnostic mismatch",
-            len(native.stderr), len(expected_native_bytes(reference)))
+        verify_diagnostic(native.stderr, expected_native_bytes(reference), backend.__name__)
     else:
         assert native.stdout == expected_native_bytes(reference), (
             backend.__name__,len(native.stdout),len(expected_native_bytes(reference)))
@@ -140,7 +146,25 @@ def checks(args):
             ref=run(code,max_steps=B,diagnostic=True)
             assert (ref.kind=="error") if addr==249 else not hasattr(ref,"kind")
             for backend,mode in backends:
-                if mode!="skip": compare(code,ref,backend,mode)
+                if mode!="skip":
+                    compare(code,ref,backend,mode)
+                    if addr == 249:
+                        native = native_outcome(code,backend,mode)
+                        expected = expected_native_bytes(ref)
+                        assert len(expected) == 336 and expected[:8] == b"NLIRDG01"
+                        # Deliberately corrupt the interpreter's step count.
+                        corrupted = bytearray(expected)
+                        corrupted[328] ^= 1
+                        try:
+                            verify_diagnostic(native.stderr, bytes(corrupted), backend.__name__)
+                        except AssertionError as error:
+                            assert "diagnostic byte mismatch" in str(error), str(error)
+                            print(json.dumps(dict(event="negative_diagnostic",
+                                backend=backend.__name__, address=249, opcode=op,
+                                field="steps", result="rejected",
+                                message="diagnostic byte mismatch")),flush=True)
+                        else:
+                            raise AssertionError("negative diagnostic unexpectedly accepted")
             print(json.dumps(dict(event="memory_boundary",address=addr,opcode=op,
                                   result="error" if addr==249 else "success")),flush=True)
     # Deliberately nonterminating BR: same B as the valid corpus.
