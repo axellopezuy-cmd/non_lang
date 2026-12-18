@@ -16,10 +16,8 @@ GENERATED_PER_SEED = 40
 
 def generated(seed, count=GENERATED_PER_SEED):
     rng = random.Random(seed)
-    # Lab 23 gate: exclude PUSH/POP until BOTH native backends and
-    # their full-state diagnostic protocols support the new opcodes.
-    ops = (CONST, MOV, ADD, SUB, EQ, LT_U, LOAD64, STORE64)
-    assert 14 not in ops and 15 not in ops, 'PUSH/POP must stay gated until native parity'
+    # Lab 23: both native backends support the extended stack protocol.
+    ops = (CONST, MOV, ADD, SUB, EQ, LT_U, LOAD64, STORE64, PUSH, POP)
     for index in range(count):
         # Reserve a HALT and ensure each generated case exercises control flow.
         length = rng.randint(3, 24)
@@ -109,7 +107,7 @@ def main():
                       "dsp=", expected.dsp, flush=True)
             build(code, source, exe, max_steps=budget)
             result = subprocess.run([str(exe)], capture_output=True, check=False, timeout=10)
-            expected_bytes = expected_native_bytes(expected, data_stack=name.startswith("lab23-"))
+            expected_bytes = expected_native_bytes(expected, data_stack=any(i.op in (PUSH, POP) for i in program))
             expected_code = expected_native_exit(expected)
             actual = result.stderr if isinstance(expected, DiagnosticOutcome) else result.stdout
             other = result.stdout if isinstance(expected, DiagnosticOutcome) else result.stderr
