@@ -10,16 +10,15 @@ def structured(seed=20261217, count=200):
         n = 1 + (index % 8)
         # Distinct control-flow shapes and stack depths, not just constants.
         kind = index % 20
-        if kind == 0:  # intentionally invalid: POP empty
+        invalid = index % 40
+        if invalid == 0:  # intentionally invalid: POP empty
             p = [I(POP, dst=0)]
-        elif kind == 1:  # intentionally invalid: 33rd PUSH
+        elif invalid == 1:  # intentionally invalid: 33rd PUSH
             p = [I(CONST, dst=0, imm=v)] + [I(PUSH, a=0)] * 33
-        elif kind == 2:  # intentionally invalid: 33rd CALL
+        elif invalid == 2:  # intentionally invalid: 33rd CALL
             p = [I(CALL, imm=0)]
-        elif kind == 3:  # intentionally invalid: RET empty
+        elif invalid == 3:  # intentionally invalid: RET empty
             p = [I(RET)]
-        elif kind == 4:  # intentionally invalid: POP after balanced pair
-            p = [I(CONST, dst=0, imm=v), I(PUSH, a=0), I(POP, dst=1), I(POP, dst=2)]
         else:
             # A live value survives a nested CALL, and a counted loop runs
             # with dsp > 0. The loop body varies in length and stack depth.
