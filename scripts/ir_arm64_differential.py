@@ -44,6 +44,19 @@ def cases():
         I(ADD,dst=0,a=0,b=3), I(RET),
     ]
 
+    # Lab 22: nested calls with disjoint caller-managed save slots.
+    # Full register state includes v5=8 (address of second save slot).
+    yield "lab22-nested-saves", [
+        I(CONST,dst=0,imm=9), I(CONST,dst=4,imm=0),
+        I(STORE64,a=4,b=0), I(CALL,imm=6),
+        I(LOAD64,dst=1,a=4), I(HALT,a=0),
+        I(CONST,dst=0,imm=4), I(CONST,dst=5,imm=8),
+        I(STORE64,a=5,b=0), I(CONST,dst=0,imm=2),
+        I(CALL,imm=14), I(LOAD64,dst=2,a=5),
+        I(ADD,dst=0,a=0,b=2), I(RET),
+        I(CONST,dst=0,imm=7), I(RET),
+    ]
+
     # CALL/RET edge cases share the same state and diagnostic protocol.
     yield "call-single", [I(CALL,imm=3),I(HALT,a=0),I(HALT),
                           I(CONST,0,imm=7),I(RET)]
