@@ -1,6 +1,6 @@
 """Precommitted Lab23 structured corpus gate; execute oracle before native tests."""
 from collections import Counter
-from non_lang.ir import encode, run, DiagnosticOutcome, BR, BR_IF, CALL, CONST
+from non_lang.ir import encode, run, DiagnosticOutcome, Instruction as I, BR, BR_IF, CALL, CONST, PUSH, POP, HALT
 from scripts.ir_lab23_structured import structured
 
 LIMITS = {
@@ -78,5 +78,30 @@ def evaluate(cases):
     return cases
 
 
+def negative_control():
+    """Deliberately destroy taken-loop coverage; the gate MUST reject it."""
+    original = list(structured())
+    damaged = []
+    changed = 0
+    for name, program in original:
+        index = int(name.rsplit("-", 1)[-1])
+        if index % 40 >= 4 and changed < 110:
+            program = [I(CONST, dst=0, imm=index + 1), I(PUSH, a=0),
+                       I(POP, dst=1), I(HALT, a=1)]
+            changed += 1
+        damaged.append((name, program))
+    assert changed == 110
+    try:
+        evaluate(damaged)
+    except AssertionError as exc:
+        message = str(exc)
+        assert message.startswith("structured backward="), (
+            f"negative control failed for unexpected reason: {message}")
+        print(f"PASS negative-control: gate rejected reduced loop coverage: {message}", flush=True)
+    else:
+        raise AssertionError("negative control FAILED: gate accepted reduced loop coverage")
+
+
 if __name__ == "__main__":
+    negative_control()
     evaluate(structured())
