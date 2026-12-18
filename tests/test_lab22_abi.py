@@ -6,7 +6,7 @@ meaning rather than trusting three engines to agree on a wrong answer.
 """
 import unittest
 
-from non_lang.ir import Instruction as I, encode, run, CONST, ADD, CALL, RET, HALT, LOAD64, STORE64
+from non_lang.ir import Instruction as I, encode, run, CONST, ADD, SUB, EQ, BR_IF, CALL, RET, HALT, LOAD64, STORE64
 
 
 def positional_arguments_program():
