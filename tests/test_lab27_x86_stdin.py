@@ -1,6 +1,8 @@
 """Lab 27 x86-64 stdin integration: exact 64-byte contract and full state."""
 import platform
 import subprocess
+import threading
+import time
 import tempfile
 import unittest
 from pathlib import Path
@@ -43,6 +45,34 @@ class Lab27X86StdinTests(unittest.TestCase):
                 print(f"LAB27 x86 stdin {name}: interpreter_steps={reference.steps} "
                       f"native_exit={native.returncode} memory_bytes={len(payload)}",
                       flush=True)
+
+    def test_fragmented_pipe_read(self):
+        values = self.cases[0][1]
+        program, _ = make_program(values, initialize=False)
+        payload = b"".join(x.to_bytes(8, "little") for x in values)
+        ir_x86_64.build(program, self.source, self.executable,
+                        max_steps=993, stdin_memory=True)
+        process = subprocess.Popen([str(self.executable)],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE)
+        def feed():
+            try:
+                for chunk in (payload[:13], payload[13:37], payload[37:]):
+                    process.stdin.write(chunk)
+                    process.stdin.flush()
+                    time.sleep(0.05)
+                process.stdin.close()
+            except BrokenPipeError:
+                pass
+        thread = threading.Thread(target=feed)
+        thread.start()
+        process.wait(timeout=15)
+        thread.join(timeout=2)
+        expected = run(program, max_steps=993, initial_memory=payload)
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(process.stdout.read(), expected_native_bytes(expected))
+        self.assertEqual(process.stderr.read(), b"")
+        print("LAB27 x86 fragmented stdin chunks=13,24,27 result=pass", flush=True)
 
     def test_invalid_lengths_exit_202_before_any_ir_step(self):
         values = self.cases[0][1]
