@@ -1,7 +1,7 @@
 """Lab 27 ARM64 stdin integration: 88-case corpus, diagnostics and fragmented pipe."""
 import hashlib
 import json
-import os
+import platform
 import shutil
 import subprocess
 import tempfile
@@ -15,8 +15,9 @@ from scripts.ir_differential_protocol import expected_native_bytes
 from scripts.ir_lab26_nested_bubble_sort import corpus, make_program, SEEDS, N
 
 
-@unittest.skipUnless(shutil.which("qemu-aarch64") and shutil.which("aarch64-linux-gnu-gcc"),
-                     "requires qemu-aarch64 and aarch64-linux-gnu-gcc")
+@unittest.skipUnless(platform.machine().lower() in ("aarch64", "arm64") or
+                     (shutil.which("qemu-aarch64") and shutil.which("aarch64-linux-gnu-gcc")),
+                     "requires native ARM64 or qemu-aarch64 with cross compiler")
 class Lab27Arm64StdinTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -27,12 +28,17 @@ class Lab27Arm64StdinTests(unittest.TestCase):
         source = Path(self.temp.name) / "sort.s"
         source.write_text(ir_arm64.assembly(self.code, max_steps=993,
                                              stdin_memory=True))
-        subprocess.run(["aarch64-linux-gnu-gcc", "-nostdlib", "-static", "-no-pie",
+        self.native = platform.machine().lower() in ("aarch64", "arm64")
+        compiler = "gcc" if self.native else "aarch64-linux-gnu-gcc"
+        subprocess.run([compiler, "-nostdlib", "-static", "-no-pie",
                         "-Wl,-e,_start", "-o", str(self.exe), str(source)],
                        check=True, capture_output=True)
 
+    def command(self):
+        return [str(self.exe)] if self.native else ["qemu-aarch64", str(self.exe)]
+
     def execute(self, payload):
-        return subprocess.run(["qemu-aarch64", str(self.exe)], input=payload,
+        return subprocess.run(self.command(), input=payload,
                               capture_output=True, timeout=20)
 
     def test_same_executable_88_cases_and_hash(self):
@@ -87,7 +93,7 @@ class Lab27Arm64StdinTests(unittest.TestCase):
     def test_fragmented_pipe_read(self):
         values = [7] * 8
         payload = b"".join(x.to_bytes(8, "little") for x in values)
-        process = subprocess.Popen(["qemu-aarch64", str(self.exe)],
+        process = subprocess.Popen(self.command(),
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE)
         def feed():
