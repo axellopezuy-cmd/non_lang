@@ -1,0 +1,22 @@
+name: lab28b-plan-b-manifest-locked-arm64
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - lab28b-arm64-validation
+    paths:
+      - lab28b/plan_b_manifest_2026-12-19.json
+      - lab28b/plan_b_arm64.py
+      - .github/workflows/lab28b-plan-b-arm64.yml
+jobs:
+  plan-b-arm64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify exact manifest hash before running B on native ARM64
+        run: |
+          test "$(uname -m)" = aarch64
+          python -m lab28b.plan_b_arm64
