@@ -51,7 +51,7 @@ class Lab27X86StdinTests(unittest.TestCase):
                         max_steps=993, stdin_memory=True)
         for length in (0, 1, 63, 65, 66, 128):
             with self.subTest(length=length):
-                native = subprocess.run([str(self.executable)], input=bytes(length),
+                native = subprocess.run([str(self.executable)], input=bytes([0xA5]) * length,
                                         capture_output=True, timeout=15)
                 self.assertEqual(native.returncode, 202)
                 self.assertEqual(native.stdout, b"")
