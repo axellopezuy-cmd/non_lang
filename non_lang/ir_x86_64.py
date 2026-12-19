@@ -95,7 +95,7 @@ def assembly(code: bytes, max_steps: int = 10000, *, stdin_memory: bool = False)
                       "mov edx, 320", "syscall", "cmp rax, 320", "jne trap",
                       "xor edi, edi", "mov eax, 60", "syscall"]
     if stdin_memory:
-        lines += ["invalid_input:", "xor esi, esi"]
+        lines += ["invalid_input:", "lea rdi, [rbx + 64]", "mov ecx, 8", "xor eax, eax", "rep stosq", "xor esi, esi"]
         lines += [f"xor {r}, {r}" for r in REGS]
         lines += ["mov QWORD PTR [rbx + 328], 202", "jmp diagnostic"]
     lines += ["jmp trap", "budget_exhausted:", "mov QWORD PTR [rbx + 328], 201", "jmp diagnostic",
