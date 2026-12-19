@@ -121,7 +121,7 @@ class Lab27Arm64StdinTests(unittest.TestCase):
         self.assertEqual(process.returncode, 0, stderr)
         self.assertEqual(stdout, expected_native_bytes(reference))
         self.assertEqual(stderr, b"")
-        positive = [int(n) for n in re.findall(r'read\\(0, [^\\n]*?\\)\\s+=\\s+(\\d+)', trace.read_text()) if int(n) > 0]
+        positive = [int(n) for n in re.findall(r'read\(0, [^\n]*?\)\s+=\s+(\d+)', trace.read_text()) if int(n) > 0]
         self.assertGreaterEqual(len(positive), 3, trace.read_text())
         self.assertEqual(sum(positive), 64)
         print(json.dumps(dict(event="lab27_arm64_fragmented_pipe",
