@@ -4,6 +4,7 @@ import json
 import platform
 import shutil
 import subprocess
+import re
 import tempfile
 import threading
 import unittest
@@ -93,7 +94,8 @@ class Lab27Arm64StdinTests(unittest.TestCase):
     def test_fragmented_pipe_read(self):
         values = [7] * 8
         payload = b"".join(x.to_bytes(8, "little") for x in values)
-        process = subprocess.Popen(self.command(),
+        trace = Path(self.temp.name) / "read.trace"
+        process = subprocess.Popen(["strace", "-e", "trace=read", "-o", str(trace), *self.command()],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE)
         def feed():
@@ -119,8 +121,12 @@ class Lab27Arm64StdinTests(unittest.TestCase):
         self.assertEqual(process.returncode, 0, stderr)
         self.assertEqual(stdout, expected_native_bytes(reference))
         self.assertEqual(stderr, b"")
+        positive = [int(n) for n in re.findall(r'read\\(0, [^\\n]*?\\)\\s+=\\s+(\\d+)', trace.read_text()) if int(n) > 0]
+        self.assertGreaterEqual(len(positive), 3, trace.read_text())
+        self.assertEqual(sum(positive), 64)
         print(json.dumps(dict(event="lab27_arm64_fragmented_pipe",
-                              chunks=[13, 24, 27], result="pass")), flush=True)
+                              chunks=[13, 24, 27], read_sizes=positive,
+                              result="pass")), flush=True)
 
 
 if __name__ == "__main__":
