@@ -68,7 +68,7 @@ class Lab27X86StdinTests(unittest.TestCase):
                         deadline = time.monotonic() + 5
                         while time.monotonic() < deadline:
                             trace_text = trace.read_text() if trace.exists() else ""
-                            positive_reads = re.findall(r'read\\(0, [^\\n]*?\\)\\s+=\\s+([1-9]\\d*)', trace_text)
+                            positive_reads = re.findall(r'read\(0, [^\n]*?\)\s+=\s+([1-9]\d*)', trace_text)
                             if len(positive_reads) >= index + 1:
                                 break
                             time.sleep(0.01)
