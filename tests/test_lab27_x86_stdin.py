@@ -59,10 +59,21 @@ class Lab27X86StdinTests(unittest.TestCase):
                                    stderr=subprocess.PIPE)
         def feed():
             try:
-                for chunk in (payload[:13], payload[13:37], payload[37:]):
+                for index, chunk in enumerate((payload[:13], payload[13:37], payload[37:])):
                     process.stdin.write(chunk)
                     process.stdin.flush()
-                    time.sleep(0.05)
+                    if index < 2:
+                        # Synchronize with observed read completion rather than
+                        # relying on scheduling and a fixed sleep.
+                        deadline = time.monotonic() + 5
+                        while time.monotonic() < deadline:
+                            trace_text = trace.read_text() if trace.exists() else ""
+                            positive_reads = re.findall(r'read\\(0, [^\\n]*?\\)\\s+=\\s+([1-9]\\d*)', trace_text)
+                            if len(positive_reads) >= index + 1:
+                                break
+                            time.sleep(0.01)
+                        else:
+                            raise AssertionError("timed out waiting for partial read")
                 process.stdin.close()
             except BrokenPipeError:
                 pass
