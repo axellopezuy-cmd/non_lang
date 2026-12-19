@@ -20,11 +20,31 @@ class Lab27X86SameExecutableCorpus(unittest.TestCase):
         cases = [(seed, index, values) for seed in SEEDS
                  for index, values in enumerate(corpus(seed))]
         self.assertEqual(len(cases), 2 * N)
+        mask = (1 << 64) - 1
+        large_descending = [mask - i for i in range(8)]
+        fixed = (
+            ("all_equal", [7] * 8),
+            ("ascending", list(range(8))),
+            ("descending", list(range(7, -1, -1))),
+            ("duplicates", [7, 7, 5, 5, 3, 3, 1, 1]),
+            ("extremes", [mask, 0, 1, mask, 9, 2, 3, 4]),
+            ("large_distinct_descending", large_descending),
+        )
+        self.assertEqual(len(fixed), 6)
+        cases += [("fixed:" + name, index, values)
+                  for index, (name, values) in enumerate(fixed)]
+        self.assertEqual(len(cases), 86)
+        print(json.dumps(dict(event="lab27_fixed_cases",
+                              names=[name for name, _ in fixed],
+                              large_descending=large_descending,
+                              includes_max_u64=True,
+                              count=len(fixed))), flush=True)
         reference_bytecode, _ = make_program(cases[0][2], initialize=False)
         digest = hashlib.sha256(reference_bytecode).hexdigest()
         print(json.dumps(dict(event="lab27_bytecode_identity", architecture="x86_64",
                               sha256=digest, bytecode_bytes=len(reference_bytecode),
-                              seeds=list(SEEDS), cases=len(cases),
+                              seeds=list(SEEDS), seeded_cases=2 * N,
+                              fixed_cases=len(fixed), cases=len(cases),
                               embedded_initialization=False)), flush=True)
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "sort.s"
@@ -59,6 +79,7 @@ class Lab27X86SameExecutableCorpus(unittest.TestCase):
             self.assertEqual(hashlib.sha256(executable.read_bytes()).hexdigest(),
                              executable_hash)
         print(json.dumps(dict(event="lab27_corpus_summary", cases=len(cases),
+                              seeded_cases=2 * N, fixed_cases=len(fixed),
                               seeds=list(SEEDS), sha256=digest,
                               executable_sha256=executable_hash,
                               result="pass")), flush=True)
