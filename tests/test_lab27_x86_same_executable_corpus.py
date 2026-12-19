@@ -29,11 +29,13 @@ class Lab27X86SameExecutableCorpus(unittest.TestCase):
             ("duplicates", [7, 7, 5, 5, 3, 3, 1, 1]),
             ("extremes", [mask, 0, 1, mask, 9, 2, 3, 4]),
             ("large_distinct_descending", large_descending),
+            ("max_u64_first", [mask, 1, 2, 3, 4, 5, 6, 7]),
+            ("max_u64_last", [1, 2, 3, 4, 5, 6, 7, mask]),
         )
-        self.assertEqual(len(fixed), 6)
+        self.assertEqual(len(fixed), 8)
         cases += [("fixed:" + name, index, values)
                   for index, (name, values) in enumerate(fixed)]
-        self.assertEqual(len(cases), 86)
+        self.assertEqual(len(cases), 88)
         print(json.dumps(dict(event="lab27_fixed_cases",
                               names=[name for name, _ in fixed],
                               large_descending=large_descending,
@@ -70,6 +72,12 @@ class Lab27X86SameExecutableCorpus(unittest.TestCase):
                     self.assertEqual(native.stdout, expected_native_bytes(expected),
                                      (seed, index))
                     self.assertLessEqual(expected.steps, 662)
+                    if seed == "fixed:large_distinct_descending":
+                        self.assertEqual(expected.registers[6], 28)
+                        self.assertEqual(expected.steps, 662)
+                        print(json.dumps(dict(event="lab27_large_descending_worst_case",
+                                              swaps=28, interpreter_steps=expected.steps,
+                                              expected_steps=662, result="pass")), flush=True)
                     print(json.dumps(dict(event="lab27_corpus_case", seed=seed,
                                           index=index, steps=expected.steps,
                                           swaps=expected.registers[6],
