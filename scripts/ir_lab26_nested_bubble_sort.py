@@ -24,7 +24,7 @@ def corpus(seed):
     cases[5] = [7,7,5,5,3,3,1,1]
     return cases
 
-def make_program(values):
+def make_program(values, *, initialize=True):
     assert len(values) == 8 and all(0 <= x <= MASK for x in values)
     code = []
     labels = {}
@@ -39,19 +39,20 @@ def make_program(values):
     # r4 predicate, r5 end address, r6 swap count, r7 one.
     emit(CONST,6,imm=0)
     emit(CONST,7,imm=1)
-    for index,value in enumerate(values):
-        emit(CONST,0,imm=index*8)
-        if value == MASK:
-            emit(CONST,1,imm=0)
-            emit(SUB,1,1,7)
-        elif value < 1<<32:
-            emit(CONST,1,imm=value)
-        else:
-            emit(CONST,1,imm=value>>32)
-            for _ in range(32): emit(ADD,1,1,1)
-            emit(CONST,2,imm=value & 0xffffffff)
-            emit(ADD,1,1,2)
-        emit(STORE64,a=0,b=1)
+    if initialize:
+        for index,value in enumerate(values):
+            emit(CONST,0,imm=index*8)
+            if value == MASK:
+                emit(CONST,1,imm=0)
+                emit(SUB,1,1,7)
+            elif value < 1<<32:
+                emit(CONST,1,imm=value)
+            else:
+                emit(CONST,1,imm=value>>32)
+                for _ in range(32): emit(ADD,1,1,1)
+                emit(CONST,2,imm=value & 0xffffffff)
+                emit(ADD,1,1,2)
+            emit(STORE64,a=0,b=1)
     emit(CONST,5,imm=56)
     mark("outer")
     emit(CONST,0,imm=0)
