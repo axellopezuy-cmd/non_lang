@@ -1,6 +1,7 @@
 """Lab 27 x86-64 stdin integration: exact 64-byte contract and full state."""
 import platform
 import subprocess
+import re
 import threading
 import time
 import tempfile
@@ -52,7 +53,8 @@ class Lab27X86StdinTests(unittest.TestCase):
         payload = b"".join(x.to_bytes(8, "little") for x in values)
         ir_x86_64.build(program, self.source, self.executable,
                         max_steps=993, stdin_memory=True)
-        process = subprocess.Popen([str(self.executable)],
+        trace = Path(self.directory.name) / "read.trace"
+        process = subprocess.Popen(["strace", "-e", "trace=read", "-o", str(trace), str(self.executable)],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE)
         def feed():
@@ -72,7 +74,10 @@ class Lab27X86StdinTests(unittest.TestCase):
         self.assertEqual(process.returncode, 0)
         self.assertEqual(process.stdout.read(), expected_native_bytes(expected))
         self.assertEqual(process.stderr.read(), b"")
-        print("LAB27 x86 fragmented stdin chunks=13,24,27 result=pass", flush=True)
+        positive = [int(n) for n in re.findall(r'read\\(0, [^\\n]*?\\)\\s+=\\s+(\\d+)', trace.read_text()) if int(n) > 0]
+        self.assertGreaterEqual(len(positive), 3, trace.read_text())
+        self.assertEqual(sum(positive), 64)
+        print(f"LAB27 x86 fragmented stdin chunks=13,24,27 read_sizes={positive} result=pass", flush=True)
 
     def test_invalid_lengths_exit_202_before_any_ir_step(self):
         values = self.cases[0][1]
