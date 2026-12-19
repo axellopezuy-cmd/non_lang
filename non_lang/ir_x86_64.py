@@ -12,7 +12,7 @@ from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64,
 REGS = tuple(f"r{i}" for i in range(8, 16))
 SPILL_COUNT = 0
 
-def assembly(code: bytes, max_steps: int = 10000) -> str:
+def assembly(code: bytes, max_steps: int = 10000, *, stdin_memory: bool = False) -> str:
     program = decode(code)
     if not 0 < max_steps < (1 << 32):
         raise ValueError("max_steps out of range")
@@ -20,6 +20,22 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
              "lea rbx, [rip + state]", "lea rdx, [rip + return_stack]",
              "xor rsi, rsi", "xor ecx, ecx",
              "xor ebp, ebp"]
+    if stdin_memory:
+        # Read exactly 64 bytes, allowing short reads, then probe for surplus.
+        # Input handling precedes the first IR instruction/step.
+        lines += [
+            "xor r12d, r12d", "stdin_read:",
+            "xor eax, eax", "xor edi, edi",
+            "lea rsi, [rbx + r12 + 64]",
+            "mov edx, 64", "sub rdx, r12", "syscall",
+            "test rax, rax", "jle invalid_input",
+            "add r12, rax", "cmp r12, 64", "jb stdin_read",
+            "xor eax, eax", "xor edi, edi",
+            "lea rsi, [rbx + 336]", "mov edx, 1", "syscall",
+            "test rax, rax", "jne invalid_input",
+            "xor esi, esi", "xor ecx, ecx",
+            "lea rdx, [rip + return_stack]",
+        ]
     lines += [f"xor {r}, {r}" for r in REGS]
     extended = any(i.op in (PUSH, POP) for i in program)
     for pc, i in enumerate(program):
@@ -80,6 +96,10 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
             lines += ["mov eax, 1", "mov edi, 1", "mov rsi, rbx",
                       "mov edx, 320", "syscall", "cmp rax, 320", "jne trap",
                       "xor edi, edi", "mov eax, 60", "syscall"]
+    if stdin_memory:
+        lines += ["invalid_input:", "lea rdi, [rbx + 64]", "mov ecx, 8", "xor eax, eax", "rep stosq", "xor esi, esi"]
+        lines += [f"xor {r}, {r}" for r in REGS]
+        lines += ["mov QWORD PTR [rbx + 328], 202", "jmp diagnostic"]
     lines += ["jmp trap", "budget_exhausted:", "mov QWORD PTR [rbx + 328], 201", "jmp diagnostic",
               "trap:", "mov QWORD PTR [rbx + 328], 200", "diagnostic:"]
     lines += [f"mov QWORD PTR [rbx + {j*8}], {r}" for j, r in enumerate(REGS)]
@@ -98,7 +118,7 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
               f".zero {DATA_STACK_SIZE}"]
     return "\n".join(lines) + "\n"
 
-def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000):
-    source.write_text(assembly(code, max_steps))
+def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000, *, stdin_memory: bool = False):
+    source.write_text(assembly(code, max_steps, stdin_memory=stdin_memory))
     subprocess.run(["gcc", "-nostdlib", "-static", "-no-pie", "-Wl,-e,_start",
                     "-o", str(executable), str(source)], check=True)

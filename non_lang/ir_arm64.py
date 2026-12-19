@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 from .ir import decode, CONST, MOV, ADD, SUB, EQ, LT_U, BR, BR_IF, HALT, LOAD64, STORE64, CALL, RET, PUSH, POP, DATA_STACK_SIZE, RETURN_STACK_LIMIT
 
-def assembly(code: bytes, max_steps: int = 10000) -> str:
+def assembly(code: bytes, max_steps: int = 10000, *, stdin_memory: bool = False) -> str:
     instructions = decode(code)
     if not 0 < max_steps < (1 << 32):
         raise ValueError("max_steps out of range")
@@ -20,6 +20,21 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
              "mov x24, #0",
              "adrp x26, data_stack", "add x26, x26, :lo12:data_stack",
              "mov x27, #0"]
+    if stdin_memory:
+        # Read until 64 bytes are accumulated; probe for surplus input.
+        # x28 is the byte counter, x17 the scratch pointer.
+        lines += [
+            "mov x28, #0", "stdin_read:",
+            "mov x0, #0", "add x1, x19, #64",
+            "add x1, x1, x28", "mov x2, #64",
+            "sub x2, x2, x28", "mov x8, #63", "svc #0",
+            "cmp x0, #0", "b.le invalid_input",
+            "add x28, x28, x0", "cmp x28, #64", "b.lo stdin_read",
+            "mov x0, #0", "add x1, x19, #336",
+            "mov x2, #1", "mov x8, #63", "svc #0",
+            "cbnz x0, invalid_input",
+            "mov x20, #0", "mov x21, #0",
+        ]
     # x9-x16: eight virtual registers; no register spills in this backend.
     lines += [f"mov x{9+i}, #0" for i in range(8)]
     extended = any(i.op in (PUSH, POP) for i in instructions)
@@ -85,6 +100,16 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
                       "mov x8, #64", "svc #0",
                       "cmp x0, #320", "b.ne trap",
                       "mov x0, #0", "mov x8, #93", "svc #0"]
+    if stdin_memory:
+        lines += [
+            "invalid_input:", "add x17, x19, #64",
+            "mov x28, #8", "invalid_zero_memory:",
+            "str xzr, [x17], #8", "subs x28, x28, #1",
+            "b.ne invalid_zero_memory",
+            "mov x20, #0", "mov x21, #0", "mov x24, #0", "mov x27, #0",
+        ]
+        lines += [f"mov x{9+i}, #0" for i in range(8)]
+        lines += ["mov x22, #202", "b diagnostic"]
     lines += ["b trap", "budget_exhausted:", "mov x22, #201", "b diagnostic",
               "trap:", "mov x22, #200", "diagnostic:"]
     lines += [f"str x{9+i}, [x19, #{i*8}]" for i in range(8)]
@@ -103,7 +128,7 @@ def assembly(code: bytes, max_steps: int = 10000) -> str:
               f".skip {DATA_STACK_SIZE}"]
     return "\n".join(lines) + "\n"
 
-def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000):
-    source.write_text(assembly(code, max_steps))
+def build(code: bytes, source: Path, executable: Path, max_steps: int = 10000, *, stdin_memory: bool = False):
+    source.write_text(assembly(code, max_steps, stdin_memory=stdin_memory))
     subprocess.run(["gcc", "-nostdlib", "-static", "-no-pie", "-Wl,-e,_start",
                     "-o", str(executable), str(source)], check=True)

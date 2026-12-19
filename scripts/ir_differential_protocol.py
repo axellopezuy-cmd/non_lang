@@ -23,5 +23,7 @@ def expected_native_bytes(outcome, *, data_stack=False):
 
 def expected_native_exit(outcome):
     if isinstance(outcome, DiagnosticOutcome):
+        if outcome.kind == "invalid_input":
+            return 202
         return 201 if outcome.kind == "budget_exhausted" else 200
     return 0
