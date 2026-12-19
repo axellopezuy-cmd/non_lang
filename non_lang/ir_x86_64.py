@@ -33,7 +33,8 @@ def assembly(code: bytes, max_steps: int = 10000, *, stdin_memory: bool = False)
             "xor eax, eax", "xor edi, edi",
             "lea rsi, [rbx + 336]", "mov edx, 1", "syscall",
             "test rax, rax", "jne invalid_input",
-            "xor esi, esi",
+            "xor esi, esi", "xor ecx, ecx",
+            "lea rdx, [rip + return_stack]",
         ]
     lines += [f"xor {r}, {r}" for r in REGS]
     extended = any(i.op in (PUSH, POP) for i in program)
