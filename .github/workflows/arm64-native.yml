@@ -17,7 +17,7 @@ jobs:
       - name: Install ARM64 compiler and x86-64 cross assembler/linker
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc binutils-x86-64-linux-gnu
+          sudo apt-get install -y gcc binutils-x86-64-linux-gnu strace
       - name: Lab 27 ARM64 native stdin corpus and fragmented pipe
         run: python -m unittest tests.test_lab27_arm64_stdin -v
       - name: Execute translated standalone ELF natively, without QEMU
