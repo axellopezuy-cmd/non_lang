@@ -15,6 +15,12 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
 
+      - name: Lab 27 x86 fragmented read stability (10 repetitions)
+        run: |
+          for i in $(seq 1 10); do
+            echo "LAB27 x86 stability repetition=$i"
+            python -m unittest tests.test_lab27_x86_stdin.Lab27X86StdinTests.test_fragmented_pipe_read -v
+          done
       - name: Lab24 frozen seeds - interpreter coverage and negative controls
         run: |
           python - <<'PY'
